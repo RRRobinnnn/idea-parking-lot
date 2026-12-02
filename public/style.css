@@ -96,6 +96,7 @@ input[type=checkbox] { width:15px; height:15px; margin:0; accent-color:#687854; 
 .auth-screen { min-height:100vh; min-height:100dvh; display:grid; place-items:center; padding:20px; }
 .auth-card { width:min(100%,390px); padding:26px; border:1px solid var(--line); border-radius:13px; background:var(--surface); }
 .auth-card .brand { margin-bottom:25px; }
+#file-entry .button { text-decoration:none; }
 .auth-card h1 { font-size:27px; }
 .auth-card > p { margin:7px 0 20px; color:var(--muted); font-size:14px; }
 .auth-card > .text-button { margin-top:10px; }

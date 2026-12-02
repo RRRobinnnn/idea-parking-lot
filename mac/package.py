@@ -66,7 +66,7 @@ def refresh_icon(png, scratch):
 
 
 def offline_html(public):
-    html = (public / "index.html").read_text()
+    html = (public / "index.html").read_text(encoding="utf-8")
     def inline(match):
         attribute, name = match.groups()
         if name.endswith(".webmanifest"):
@@ -74,7 +74,7 @@ def offline_html(public):
         data = (public / name).read_bytes()
         mime = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}.get(name.rsplit(".", 1)[-1], mimetypes.guess_type(name)[0])
         return f'{attribute}="data:{mime};base64,{base64.b64encode(data).decode()}"'
-    html = re.sub(r'(src|href)="/([\w.-]+)"', inline, html)
+    html = re.sub(r'(src|href)="(?:\./|/)([\w.-]+)"', inline, html)
     # Word is normally lazy-loaded. Bundle it in the fallback document so exports work offline.
     if (public / "docx.js").exists():
         lib = base64.b64encode((public / "docx.js").read_bytes()).decode()

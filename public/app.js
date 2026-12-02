@@ -827,19 +827,23 @@ $("copy-url").addEventListener("click", async () => {
 });
 for (const close of document.querySelectorAll("[data-close-dialog]")) close.addEventListener("click", () => close.closest("dialog").close());
 $("retry-button").addEventListener("click", refresh);
-window.addEventListener("online", refresh);
-window.addEventListener("offline", () => { online = false; render(); });
 function protectVisibleAccount() {
   if (user && (!sameUser(user, readLocal(activeKey,null)) || readLocal(lockKey,false))) changeUser(null, false);
 }
-window.addEventListener("storage", (event) => {
-  if (event.key === activeKey || event.key === lockKey) {
-    protectVisibleAccount();
-    void refresh();
-  } else if (user && event.key?.startsWith(queuePrefix(user))) { render(); void refresh(); }
-});
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { protectVisibleAccount(); void refresh(); } else voiceStop(); });
-window.addEventListener("pageshow", (e) => { if (e.persisted) { protectVisibleAccount(); void refresh(); } });
-if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
-setInterval(() => { if (!document.hidden) void refresh(); }, 3500);
-updateAuthMode(); void refresh();
+if (location.protocol !== "file:") {
+  $("file-entry").hidden = true;
+  $("auth-screen").hidden = false;
+  $("app-manifest").rel = "manifest";
+  window.addEventListener("online", refresh);
+  window.addEventListener("offline", () => { online = false; render(); });
+  window.addEventListener("storage", (event) => {
+    if (event.key === activeKey || event.key === lockKey) {
+      protectVisibleAccount(); void refresh();
+    } else if (user && event.key?.startsWith(queuePrefix(user))) { render(); void refresh(); }
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { protectVisibleAccount(); void refresh(); } else voiceStop(); });
+  window.addEventListener("pageshow", (e) => { if (e.persisted) { protectVisibleAccount(); void refresh(); } });
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  setInterval(() => { if (!document.hidden) void refresh(); }, 3500);
+  updateAuthMode(); void refresh();
+}
