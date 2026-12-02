@@ -2,13 +2,24 @@
 
 写一句，点「保存」。来源、下一步和标签都可以等有需要再加。支持语音输入、本地 AI 整理、复制提示词，以及导出 Markdown、TXT 和 Word。
 
+每条记录旁边都可以点「归档」或「删除」。归档的记录可在「已归档」中移回；删除后可立即撤销，也可到「回收站」恢复到原来的位置。
+
+点「我的灵感」里的一颗星即可置顶，再点一次取消。星标按账号保存在当前设备的应用或浏览器里，断网也能用。
+
 ## 安装
 
-在 [下载页面](https://github.com/RRRobinnnn/idea-parking-lot/releases/latest) 选择对应系统的安装包。Mac 版适用于 Apple Silicon、macOS 14 或以上，将应用从 DMG 拖到「应用程序」。Windows 版适用于 Windows 10/11 x64，双击 Setup.exe。当前发行包使用本机开发签名或未签名，系统可能提示无法验证发布者。
+- **Mac**（Apple Silicon，macOS 14 或以上）：打开 DMG，把应用拖到「应用程序」。[下载 Mac 安装包](https://github.com/RRRobinnnn/idea-parking-lot/releases/latest/download/Idea-Parking-Lot-macOS-arm64.dmg)
+- **Windows**（Windows 10/11 x64）：双击下载的 Setup.exe 安装。[下载 Windows 安装包](https://github.com/RRRobinnnn/idea-parking-lot/releases/latest/download/Idea-Parking-Lot-Windows-x64-Setup.exe)
+
+Mac 版尚未公证，Windows 版尚未使用发布者证书签名，首次打开时系统可能提示无法验证开发者。每个版本都提供文件校验值。[查看发行说明和 SHA-256](https://github.com/RRRobinnnn/idea-parking-lot/releases/latest)
 
 第一次打开时，在自己的电脑上注册工作区账号。默认将灵感保存在本机，换一台电脑注册同一邮箱会得到一个独立的工作区。
 
 ## AI 整理
+
+输入文字或完成语音转写后，点「AI 整理」。如果一段里有多个独立想法，可以分别修改、勾选并保存，或点「保留为一条」返回整段。每条拆出的灵感都会保留整段原文。
+
+要把已有灵感整理成提纲，点「管理」，勾选至少两条，再点「生成提纲」。预览中可以直接改写，点「导出 Markdown」即可下载。生成和编辑提纲都不会改动原来的灵感。
 
 电脑已有 Ollama 或 LM Studio 时，打开其本机服务并加载模型，应用会优先使用它。第一次使用 AI 的朋友可以写下一句话，点「AI 整理」→「获取离线模型」。界面会显示下载大小，点「下载到这台电脑」才会联网。下载 Qwen2.5-1.5B-Instruct 和 llama.cpp 共约 **1.15 GB**，完成后即使断网也能整理。你可以预览、采用或撤销整理结果，原话随灵感保存。下载用时取决于网络，生成速度取决于电脑。
 

@@ -1,4 +1,4 @@
-const fields = "id,idea,original,source,nextStep,notes,tags,status,archived,reviewedAt,version,createdAt,updatedAt";
+const fields = "id,requestId,idea,original,source,nextStep,notes,tags,status,archived,deleted,reviewedAt,version,createdAt,updatedAt";
 const textFields = ["idea", "source", "nextStep", "notes"];
 const cookieName = "__Host-parking_session";
 const lifetime = 30 * 86400;
@@ -26,7 +26,7 @@ function json(body, status = 200, token) {
 }
 
 const session = user => ({ authorized: !!user, user: user ? { id: user.id, email: user.email, accountKey: user.accountKey } : null });
-const record = row => ({ ...row, archived: !!row.archived, tags: JSON.parse(row.tags) });
+const record = row => ({ ...row, archived: !!row.archived, deleted: !!row.deleted, tags: JSON.parse(row.tags) });
 const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 const digest = async value => hex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
 
@@ -134,7 +134,7 @@ async function authenticate(db, data, action, oldHash, ip) {
 }
 
 function validateIdea(data, creating, now) {
-  const allowed = [...textFields, "tags", "status", "archived", "reviewedAt", ...(creating ? ["original", "requestId"] : ["version"])];
+  const allowed = [...textFields, "tags", "status", "archived", "reviewedAt", ...(creating ? ["original", "requestId"] : ["version", "deleted"])];
   if (Object.keys(data).some(key => !allowed.includes(key))) throw new Problem(400, "请求包含未知字段，原文只可在创建时写入。");
   if (creating && !Object.hasOwn(data, "original")) data.original = data.idea;
   for (const field of [...textFields, "original"]) {
@@ -145,6 +145,10 @@ function validateIdea(data, creating, now) {
   if ("archived" in data) {
     if (typeof data.archived !== "boolean") throw new Problem(400, "归档状态有误。");
     data.archived = Number(data.archived);
+  }
+  if ("deleted" in data) {
+    if (typeof data.deleted !== "boolean") throw new Problem(400, "回收站状态有误。");
+    data.deleted = Number(data.deleted);
   }
   if ("status" in data && !["parked", "active", "done"].includes(data.status)) throw new Problem(400, "进度状态有误。");
   if ("tags" in data) {

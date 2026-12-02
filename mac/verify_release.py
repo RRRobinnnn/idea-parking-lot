@@ -10,7 +10,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-IMAGE = ROOT / "dist/macOS/灵感停车场.dmg"
+VERSION = plistlib.loads((ROOT / "mac/Info.plist").read_bytes())["CFBundleShortVersionString"]
+IMAGE = ROOT / "dist" / VERSION / "Idea-Parking-Lot-macOS-arm64.dmg"
 
 
 def run(args, **kwargs):
@@ -53,7 +54,7 @@ def main():
         finally:
             run(["hdiutil", "detach", mount], stdout=subprocess.DEVNULL)
         resources = app / "Contents/Resources"
-        for path in ("server.py","local_models.py","managed_model.py","web_transcribe.py","cloud/schema.sql",
+        for path in ("server.py","local_models.py","managed_model.py","web_transcribe.py","cloud/schema.sql","cloud/migrations/0001_trash.sql",
                      "public/icon.svg","public/index.html","public/style.css","public/app.js","public/features.js"):
             assert (resources / path).read_bytes() == (ROOT / path).read_bytes(), path
         assert (resources / "Parking.icns").read_bytes() == (ROOT / "mac/Parking.icns").read_bytes()
@@ -86,6 +87,9 @@ def main():
         test_import(python, resources, tmp)
         run([exe, "--check-startup"], cwd=tmp, timeout=42, env={**os.environ, "TMPDIR": str(tmp)})
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        expected = plistlib.loads((ROOT / "mac/Info.plist").read_bytes())
+        for key in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion"):
+            assert info[key] == expected[key], key
         arch = subprocess.check_output(["lipo", "-archs", exe], text=True).strip()
         print(json.dumps({"arch": arch, "minimumMacOS": info["LSMinimumSystemVersion"], "bytes": image.stat().st_size,
                           "sha256":hashlib.sha256(image.read_bytes()).hexdigest(),

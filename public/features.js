@@ -21,6 +21,8 @@ window.ParkingFeatures = (() => {
   }
 
   function prompt(card, mode) {
+    if (mode === "outline" && card?.idea?.trim()) return "请根据我选中的这些灵感写一份 Markdown 提纲，保留原有条件、数字和不同观点。根据主题选择合适的结构，例如访谈类想法可以整理成访谈提纲。把补充建议或待确认的问题标出来。\n\n" + card.idea;
+    if (mode === "split" && card?.idea?.trim()) return "请整理下面的原话，保留原意、语气、数字、否定、条件和原语言。不同的想法分别列出；同一件事的步骤、理由和补充放在一起。如果只有一个想法，只写一条。\n\n" + card.idea;
     if (mode === "clean" && card?.idea?.trim()) return "请整理下面这段原话。补全标点，删去口头填充词和重复表达，保留原意、语气、数字、否定和条件。只输出整理后的正文。\n\n" + card.idea;
     if (!card?.idea?.trim() || !Object.hasOwn(modeInstructions, mode)) throw Error("请选择灵感和提示词用途。");
     return ["我正在思考下面这条灵感。", modeInstructions[mode],
@@ -94,8 +96,14 @@ window.ParkingFeatures = (() => {
   async function exportIdeas(items, format, withOriginal = false, current = () => true) {
     if (!items?.length || !Object.hasOwn(formats, format)) throw Error("请选择灵感和导出格式。");
     const file = format === "docx" ? await wordFile(items, withOriginal) : textFile(items, format, withOriginal);
+    return saveFile(file, "灵感停车场-" + items.length + "条." + format, current);
+  }
+  function exportOutline(text, current = () => true) {
+    if (typeof text !== "string" || !text.trim()) throw Error("请先生成或填写提纲。");
+    return saveFile(new Blob([text.trimEnd() + "\n"], {type:formats.md}), "灵感提纲.md", current);
+  }
+  async function saveFile(file, name, current) {
     if (!current()) throw Error("账号已变更，本次导出已取消。");
-    const name = "灵感停车场-" + items.length + "条." + format;
     if (bridge()) {
       const base64 = await new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -203,7 +211,7 @@ window.ParkingFeatures = (() => {
       }
     }
   }
-  return { exportIdeas, copyPrompt, prompt, isNative: () => !!bridge(), canUseAI: () => !!bridge() || onLocalServer(),
+  return { exportIdeas, exportOutline, copyPrompt, prompt, isNative: () => !!bridge(), canUseAI: () => !!bridge() || onLocalServer(),
     models, runAI, canRecord, voiceStart, voiceStop, cancelVoice, canDownloadModel:onLocalServer,
     managedStatus: owner => local("managed-status", {}, owner),
     managedInstall: owner => local("managed-install", {}, owner),

@@ -8,7 +8,8 @@ import worker from "../worker.js";
 
 const origin = "https://parking.example";
 const password = "此密码仅用于临时-test";
-const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8")
+  + "\n" + readFileSync(new URL("../migrations/0001_trash.sql", import.meta.url), "utf8");
 
 // D1's bind/first/all/run/batch surface backed by a real SQLite file.
 function d1(sqlite) {
@@ -93,6 +94,7 @@ test("D1 worker preserves privacy, retries, edits, review and login across indep
   const draft = { idea: "  草稿  ", requestId: "same", tags: [" research ", "research"] };
   const [first, retry] = await Promise.all([call("POST", "/api/ideas", draft, a.cookie), call("POST", "/api/ideas", draft, a.cookie)]);
   assert.deepEqual([first.status, retry.status].sort(), [200, 201]);
+  assert.equal(first.body.requestId, draft.requestId);
   assert.deepEqual(first.body, retry.body);
   const id = first.body.id;
   assert.deepEqual(first.body.tags, ["research"]);
@@ -120,6 +122,19 @@ test("D1 worker preserves privacy, retries, edits, review and login across indep
   env.DB = d1(sqlite);
   assert.deepEqual((await call("GET", "/api/ideas", undefined, a.cookie)).body.ideas, [updated.body]);
   assert.deepEqual((await call("GET", "/api/ideas", undefined, b.cookie)).body.ideas, [other.body]);
+  assert.equal(updated.body.deleted, false);
+  const trash = {version: updated.body.version, deleted: true};
+  assert.equal((await call("PATCH", item, trash, b.cookie)).status, 404);
+  assert.equal((await call("PATCH", item, {...trash, deleted: 1}, a.cookie)).status, 400);
+  const removed = await call("PATCH", item, trash, a.cookie);
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.deleted, true);
+  assert.equal((await call("PATCH", item, trash, a.cookie)).status, 409);
+  assert.deepEqual((await call("GET", "/api/ideas", undefined, a.cookie)).body.ideas, [removed.body]);
+  assert.deepEqual((await call("POST", "/api/ideas", draft, a.cookie)).body, removed.body);
+  const restored = await call("PATCH", item, {version: removed.body.version, deleted: false}, a.cookie);
+  assert.equal(restored.status, 200);
+  assert.deepEqual(restored.body, {...updated.body, version: updated.body.version + 2, updatedAt: restored.body.updatedAt});
   const login = await call("POST", "/api/login", { email: "A@example.test", password }, a.cookie);
   assert.equal(login.status, 200);
   assert.equal(login.body.user.accountKey, a.accountKey);

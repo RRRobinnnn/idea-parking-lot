@@ -29,7 +29,7 @@ import webbrowser
 ROOT = Path(__file__).resolve().parent
 PUBLIC = ROOT / "public"
 TEXT_FIELDS = ("idea", "source", "nextStep", "notes")
-RECORD_FIELDS = "id,idea,original,source,nextStep,notes,tags,status,archived,reviewedAt,version,createdAt,updatedAt"
+RECORD_FIELDS = "id,requestId,idea,original,source,nextStep,notes,tags,status,archived,deleted,reviewedAt,version,createdAt,updatedAt"
 STATIC_TYPES = {".html", ".css", ".js", ".svg", ".png", ".ico", ".webmanifest", ".woff2", ".webp", ".jpg"}
 SESSION_SECONDS = 30 * 86400
 ROUNDS = 600000
@@ -72,15 +72,20 @@ def initialize(data_dir):
     with closing(open_db(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version == 2:
+        if version == 3:
             return path
+        trash_sql = (ROOT / "cloud/migrations/0001_trash.sql").read_text(encoding="utf-8")
         if version == 1:
             backup_legacy(path, "account-key")
             db.execute("ALTER TABLE users ADD COLUMN accountKey TEXT NOT NULL DEFAULT ''")
             user_ids = db.execute("SELECT id FROM users").fetchall()
             db.executemany("UPDATE users SET accountKey=? WHERE id=?", ((secrets.token_hex(16), row[0]) for row in user_ids))
             db.execute("CREATE UNIQUE INDEX users_account_key ON users(accountKey)")
-            db.execute("PRAGMA user_version = 2")
+        if version in (1, 2):
+            if version == 2:
+                backup_legacy(path, "trash")
+            db.execute(trash_sql)
+            db.execute("PRAGMA user_version = 3")
             return path
         if version != 0:
             raise RuntimeError("此数据库版本需要更新的应用。")
@@ -102,7 +107,8 @@ def initialize(data_dir):
             db.execute("DROP TABLE requests")
             db.execute("DROP TABLE legacy_ideas")
             db.execute("DELETE FROM settings WHERE name='pair_key'")
-        db.execute("PRAGMA user_version = 2")
+        db.execute(trash_sql)
+        db.execute("PRAGMA user_version = 3")
     return path
 
 
@@ -137,7 +143,7 @@ def verify_login(db, email, password):
 def claim_legacy(path, email, password):
     email, password = credentials({"email": email, "password": password})
     with closing(open_db(path, existing=True)) as db, db:
-        if db.execute("PRAGMA user_version").fetchone()[0] != 2:
+        if db.execute("PRAGMA user_version").fetchone()[0] != 3:
             raise Problem(409, "请先正常启动新版灵感停车场，再认领旧记录。")
         user = verify_login(db, email, password)
         try:
@@ -166,12 +172,12 @@ def now_iso():
 
 
 def record(row):
-    return {**dict(row), "archived": bool(row["archived"]), "tags": json.loads(row["tags"])}
+    return {**dict(row), "archived": bool(row["archived"]), "deleted": bool(row["deleted"]), "tags": json.loads(row["tags"])}
 
 
 def validated_idea(data, creating, now):
     allowed = {*TEXT_FIELDS, "tags", "status", "archived", "reviewedAt"}
-    allowed.update(("original", "requestId") if creating else ("version",))
+    allowed.update(("original", "requestId") if creating else ("version", "deleted"))
     if data.keys() - allowed:
         raise Problem(400, "请求包含未知字段，原文只可在创建时写入。")
     if creating:
@@ -187,6 +193,8 @@ def validated_idea(data, creating, now):
         if type(data["archived"]) is not bool:
             raise Problem(400, "归档状态有误。")
         data["archived"] = int(data["archived"])
+    if "deleted" in data and type(data["deleted"]) is not bool:
+        raise Problem(400, "回收站状态有误。")
     if "status" in data and data["status"] not in ("parked", "active", "done"):
         raise Problem(400, "进度状态有误。")
     if "tags" in data:

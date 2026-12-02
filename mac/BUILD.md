@@ -17,7 +17,7 @@ PARKING_PYTHON_RUNTIME="/path/to/python" zsh mac/build.sh
 /usr/bin/python3 -B mac/verify_release.py
 ```
 
-输出是 `dist/macOS/灵感停车场.dmg`。脚本从仓库读取 `mac/Parking.icns`。更换应用图标时，可用 `PARKING_ICON_PNG` 指向从 `public/icon.svg` 导出的 1024 像素透明 PNG，重建图标再封包。可选的 `PARKING_SITE_URL` 只接受 HTTPS 站点首页；默认打开应用自带的本机服务。
+构建和验收使用同一文件 `dist/<版本>/Idea-Parking-Lot-macOS-arm64.dmg`，版本来自 `mac/Info.plist`。脚本从仓库读取 `mac/Parking.icns`。更换应用图标时，可用 `PARKING_ICON_PNG` 指向从 `public/icon.svg` 导出的 1024 像素透明 PNG，重建图标再封包。可选的 `PARKING_SITE_URL` 只接受 HTTPS 站点首页，默认打开应用自带的本机服务。
 
 验收会将 DMG 只读挂载，复制到临时 Applications 目录，卸载磁盘后运行副本。验收账号和数据库均为临时数据。用 `PARKING_VERIFY_LLAMA` 指向已经校验的 Apple Silicon `llama-completion` 时，验收还会用内置 Python 启动它的版本检查。另可传入 `PARKING_VERIFY_MODEL_FILE` 与 `PARKING_VERIFY_RUNTIME_ARCHIVE`，分别指向对应的 GGUF 和原版运行时压缩包。验收会在私有临时目录重新校验两份文件、模拟续传完成，并通过应用自己的 HTTP 接口离线整理一条人工样例。
 

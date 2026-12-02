@@ -3,6 +3,13 @@ RequestExecutionLevel user
 SetCompressor zlib
 Name "灵感停车场"
 OutFile "${OUTPUT}"
+VIProductVersion "${APP_VERSION}.0"
+VIAddVersionKey "ProductName" "Idea Parking Lot"
+VIAddVersionKey "CompanyName" "Idea Parking Lot"
+VIAddVersionKey "FileDescription" "灵感停车场安装程序"
+VIAddVersionKey "FileVersion" "${APP_VERSION}"
+VIAddVersionKey "ProductVersion" "${APP_VERSION}"
+VIAddVersionKey "LegalCopyright" "Idea Parking Lot"
 InstallDir "$LOCALAPPDATA\Programs\Idea Parking Lot"
 !include "MUI2.nsh"
 !include "x64.nsh"
@@ -51,7 +58,7 @@ Section
   CreateShortcut "$SMPROGRAMS\灵感停车场.lnk" "$INSTDIR\${EXE}"
   CreateShortcut "$DESKTOP\灵感停车场.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "灵感停车场"
-  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1

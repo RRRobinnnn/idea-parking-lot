@@ -71,6 +71,7 @@ class IdeaServerTest(unittest.TestCase):
         draft = {"idea": "  地铁灵感  ", "tags": [" 田野 ", "田野"], "requestId": "same"}
         status, saved, _ = self.call("POST", "/api/ideas", draft, cookie_a)
         self.assertEqual(status, 201)
+        self.assertEqual(saved["requestId"], draft["requestId"])
         self.assertEqual((saved["original"], saved["idea"], saved["tags"]), ("  地铁灵感  ", "地铁灵感", ["田野"]))
         self.assertEqual(self.call("POST", "/api/ideas", draft, cookie_a)[:2], (200, saved))
         self.assertEqual(self.call("POST", "/api/ideas", {**draft, "idea": "B"}, cookie_b)[0], 201)
@@ -88,6 +89,47 @@ class IdeaServerTest(unittest.TestCase):
         self.assertEqual(self.call("PATCH", path, {"version": 2, "status": "invalid"}, cookie_a)[0], 400)
         initialize(self.data_dir)
         self.assertEqual(self.call("GET", "/api/ideas", cookie=cookie_a)[1]["ideas"], [edited])
+
+    def test_deleted_record_keeps_original_and_archive_with_version_and_owner_checks(self):
+        _, owner, _ = self.signup()
+        _, other, _ = self.signup("other@example.test")
+        draft = {"idea": "已整理", "original": "草稿原文", "source": "一本书", "nextStep": "访谈",
+                 "archived": True, "status": "active", "tags": ["读书"], "notes": "笔记", "requestId": "once"}
+        _, before, _ = self.call("POST", "/api/ideas", draft, owner)
+        uri = f"/api/ideas/{before['id']}"
+        self.assertIs(before["deleted"], False)
+        change = {"version": before["version"], "deleted": True}
+        self.assertEqual(self.call("PATCH", uri, change, other)[0], 404)
+        self.assertEqual(self.call("PATCH", uri, {**change, "deleted": 1}, owner)[0], 400)
+        status, trashed, _ = self.call("PATCH", uri, change, owner)
+        self.assertEqual(status, 200)
+        self.assertIs(trashed["deleted"], True)
+        self.assertEqual(self.call("PATCH", uri, change, owner)[0], 409)
+        self.assertEqual(self.call("GET", "/api/ideas", cookie=owner)[1]["ideas"], [trashed])
+        self.assertEqual(self.call("GET", "/api/ideas", cookie=other)[1]["ideas"], [])
+        self.assertEqual(self.call("POST", "/api/ideas", draft, owner)[:2], (200, trashed))
+        status, restored, _ = self.call("PATCH", uri, {"version": trashed["version"], "deleted": False}, owner)
+        self.assertEqual(status, 200)
+        self.assertEqual(restored, {**before, "version": before["version"] + 2, "updatedAt": restored["updatedAt"]})
+
+    def test_v2_upgrade_preserves_archive_and_creates_one_backup(self):
+        folder = self.data_dir / "v2"
+        folder.mkdir()
+        path = folder / "ideas.sqlite3"
+        with closing(open_db(path)) as db, db:
+            db.executescript((ROOT / "cloud/schema.sql").read_text(encoding="utf-8"))
+            db.execute("INSERT INTO ideas(idea,original,archived,version) VALUES('旧记录','旧原文',1,7)")
+            db.execute("PRAGMA user_version=2")
+        initialize(folder)
+        initialize(folder)
+        with closing(open_db(path)) as upgraded:
+            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(tuple(upgraded.execute("SELECT idea,original,archived,version,deleted FROM ideas").fetchone()),
+                             ("旧记录", "旧原文", 1, 7, 0))
+        backup, = folder.glob("ideas-before-trash-*.sqlite3")
+        with closing(open_db(backup)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT original FROM ideas").fetchone()[0], "旧原文")
 
     def test_production_origin_and_expiry(self):
         with patch.object(self.server, "origin", "https://parking.example"), patch.object(self.server, "cookie_name", "__Host-parking_session"):

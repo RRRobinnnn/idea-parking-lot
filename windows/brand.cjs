@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const r = require('resedit');
+const versionParts = require('./package.json').version.split('.').map(Number);
 const [filename, icon] = process.argv.slice(2);
 const executable = r.NtExecutable.from(fs.readFileSync(filename), {ignoreCert:true});
 const resources = r.NtExecutableResource.from(executable);
@@ -11,8 +12,8 @@ for (const version of r.Resource.VersionInfo.fromEntries(resources.entries)) {
   for (const language of version.getAllLanguagesForStringValues()) {
     version.setStringValues(language, {FileDescription:'灵感停车场', ProductName:'Idea Parking Lot',
       OriginalFilename:'IdeaParkingLot.exe', InternalName:'IdeaParkingLot', CompanyName:'Idea Parking Lot'});
-    version.setFileVersion(1, 0, 0, 0, language.lang);
-    version.setProductVersion(1, 0, 0, 0, language.lang);
+    version.setFileVersion(...versionParts, 0, language.lang);
+    version.setProductVersion(...versionParts, 0, language.lang);
   }
   version.outputToResourceEntries(resources.entries);
 }

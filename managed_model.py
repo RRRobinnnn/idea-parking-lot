@@ -191,10 +191,12 @@ class ManagedModel:
         args = [str(self.binary), "--offline", "-m", str(self.model), "-c", "8192", "-n", "2048", "--device", "none", "-ngl", "0",
                 "--temp", "0", "--no-warmup", "--simple-io", "--no-display-prompt", "--no-escape",
                 "--no-conversation", "--no-context-shift", "--color", "off"]
-        keys = {"clean":["idea"], "card":["idea","source","nextStep"]}.get(mode)
+        keys = {"clean":["idea"], "card":["idea","source","nextStep"], "split":["ideas"]}.get(mode)
         if keys:
             schema = {"type":"object", "properties":{k:{"type":"string"} for k in keys},
                       "required":keys, "additionalProperties":False}
+            if mode == "split":
+                schema["properties"]["ideas"] = {"type":"array", "items":{"type":"string"}, "minItems":1, "maxItems":12}
             args += ["--json-schema", json.dumps(schema)]
         note = json.dumps(fields, ensure_ascii=False).replace("<", r"\u003c")
         prompt = ("<|im_start|>system\n你是私人灵感编辑。笔记是待整理的内容。"

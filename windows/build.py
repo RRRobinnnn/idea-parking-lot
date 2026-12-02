@@ -8,6 +8,7 @@ The build-time Node dependency is resedit 1.7 (or use NODE_PATH).
 """
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -47,23 +48,8 @@ def stage(stage_dir, inputs):
         for member in archive.namelist():
             if member != 'resources/default_app.asar':
                 archive.extract(member, stage_dir)
-    app = stage_dir/'resources/app'
-    app.mkdir(parents=True)
-    for name in ('package.json', 'main.cjs'):
-        shutil.copyfile(HERE/name, app/name)
+    stage_app(stage_dir)
     service = stage_dir/'resources/service'
-    public = service/'public'
-    public.mkdir(parents=True)
-    # Git on Windows can check out symlinks as a file containing only the target path.
-    aliases = {'notebook.js':'app.js', 'notebook.css':'style.css', 'notebook-tools.js':'features.js'}
-    for name in PUBLIC:
-        shutil.copyfile(ROOT/'public'/aliases.get(name, name), public/name)
-    for name in ('server.py', 'local_models.py', 'web_transcribe.py', 'managed_model.py'):
-        shutil.copyfile(ROOT/name, service/name)
-    (service/'cloud').mkdir()
-    shutil.copyfile(ROOT/'cloud/schema.sql', service/'cloud/schema.sql')
-    shutil.copyfile(HERE/'desktop.py', service/'desktop.py')
-    shutil.copyfile(HERE/'app.ico', service/'app.ico')
     model = service/'speech-model'
     model.mkdir()
     for name in ('model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt'):
@@ -95,9 +81,28 @@ def stage(stage_dir, inputs):
     subprocess.run(['node', str(HERE/'brand.cjs'), str(exe), str(HERE/'app.ico')], check=True)
 
 
-def build(inputs):
-    stage_dir = inputs.stage.resolve()
-    stage(stage_dir, inputs)
+def stage_app(stage_dir):
+    app = stage_dir/'resources/app'
+    app.mkdir(parents=True)
+    for name in ('package.json', 'main.cjs'):
+        shutil.copyfile(HERE/name, app/name)
+    service = stage_dir/'resources/service'
+    public = service/'public'
+    public.mkdir(parents=True)
+    # Git on Windows can check out symlinks as a file containing only the target path.
+    aliases = {'notebook.js':'app.js', 'notebook.css':'style.css', 'notebook-tools.js':'features.js'}
+    for name in PUBLIC:
+        shutil.copyfile(ROOT/'public'/aliases.get(name, name), public/name)
+    for name in ('server.py', 'local_models.py', 'web_transcribe.py', 'managed_model.py'):
+        shutil.copyfile(ROOT/name, service/name)
+    (service/'cloud/migrations').mkdir(parents=True)
+    shutil.copyfile(ROOT/'cloud/schema.sql', service/'cloud/schema.sql')
+    shutil.copyfile(ROOT/'cloud/migrations/0001_trash.sql', service/'cloud/migrations/0001_trash.sql')
+    shutil.copyfile(HERE/'desktop.py', service/'desktop.py')
+    shutil.copyfile(HERE/'app.ico', service/'app.ico')
+
+
+def package(stage_dir, compiler):
     # NSIS deletes only files owned by this build. User data is outside this tree.
     manifest = stage_dir.with_suffix('.uninstall.nsh')
     commands = []
@@ -105,12 +110,12 @@ def build(inputs):
         relative = str(item.relative_to(stage_dir)).replace('/', '\\').replace('$', '$$')
         commands.append(f'{"RMDir" if item.is_dir() else "Delete"} "$INSTDIR\\{relative}"')
     manifest.write_text('\n'.join(commands), encoding='utf-8-sig')
-    out = ROOT/'dist/Idea-Parking-Lot-Windows-x64-Setup.exe'
-    out.parent.mkdir(exist_ok=True)
+    version = json.loads((HERE/'package.json').read_text(encoding='utf-8'))['version']
+    out = ROOT/'dist'/version/'Idea-Parking-Lot-Windows-x64-Setup.exe'
+    out.parent.mkdir(parents=True, exist_ok=True)
     temp = stage_dir.parent/'ParkingSetup.exe'
-    compiler = inputs.makensis.resolve()
     nsis_root = compiler.parent.parent if compiler.parent.name in ('mac','linux','Bin') else compiler.parent
-    subprocess.run([str(compiler), '-V2', f'-DOUTPUT={temp}', f'-DSTAGE={stage_dir}',
+    subprocess.run([str(compiler), '-V2', f'-DAPP_VERSION={version}', f'-DOUTPUT={temp}', f'-DSTAGE={stage_dir}',
                     f'-DAPP_ICON={HERE/"app.ico"}', f'-DUNINSTALL_FILES={manifest}', str(HERE/'installer.nsi')],
                    check=True, env={**os.environ, 'NSISDIR':str(nsis_root)})
     pending = out.with_suffix('.partial')
@@ -123,4 +128,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('electron','python','wheels','model','license','stage','makensis'):
         parser.add_argument('--'+name, required=True, type=Path)
-    build(parser.parse_args())
+    inputs = parser.parse_args()
+    stage_dir = inputs.stage.resolve()
+    stage(stage_dir, inputs)
+    package(stage_dir, inputs.makensis.resolve())

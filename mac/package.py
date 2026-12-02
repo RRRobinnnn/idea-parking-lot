@@ -14,7 +14,8 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 MAC = ROOT / "mac"
-OUT = ROOT / "dist" / "macOS" / "灵感停车场.dmg"
+VERSION = plistlib.loads((MAC / "Info.plist").read_bytes())["CFBundleShortVersionString"]
+OUT = ROOT / "dist" / VERSION / "Idea-Parking-Lot-macOS-arm64.dmg"
 
 
 def bundled_python(resources):
@@ -99,8 +100,8 @@ def main():
                 raise SystemExit("PARKING_SITE_URL 需要填写 HTTPS 站点首页。")
             info["ParkingSiteURL"] = url
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-        for name in ["server.py", "local_models.py", "managed_model.py", "web_transcribe.py", "cloud/schema.sql"]:
-            (resources / name).parent.mkdir(exist_ok=True)
+        for name in ["server.py", "local_models.py", "managed_model.py", "web_transcribe.py", "cloud/schema.sql", "cloud/migrations/0001_trash.sql"]:
+            (resources / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, resources / name)
         shutil.copytree(ROOT / "public", resources / "public", ignore=shutil.ignore_patterns(".*", "__pycache__", "*.map"))
         bundled_python(resources)

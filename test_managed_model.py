@@ -67,6 +67,28 @@ class ManagedModelTest(unittest.TestCase):
                 with self.assertRaises(LocalModelError):
                     handle("run", data, model)
 
+    def test_split_accepts_only_editable_nonempty_ideas(self):
+        with tempfile.TemporaryDirectory() as temp:
+            model = ManagedModel(Path(temp))
+            data = {"provider":"builtin", "model":MODEL_NAME, "mode":"split", "card":{"idea":"人工样例"}}
+            for ideas in [[" 单条 "], ["看电影。", "Write a poem."]]:
+                with self.subTest(ideas=ideas), patch.object(model, "run", return_value=json.dumps({"ideas":ideas})):
+                    self.assertEqual(handle("run", data, model), {"ideas":[s.strip() for s in ideas]})
+            for ideas in [None, "一条", [], [" "], ["完整", 2], ["超过上限"] * 13, ["x" * 20_001]]:
+                with self.subTest(), patch.object(model, "run", return_value=json.dumps({"ideas":ideas})):
+                    with self.assertRaisesRegex(LocalModelError, "原文仍可使用"):
+                        handle("run", data, model)
+
+    def test_outline_returns_markdown_for_selected_notes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            model = ManagedModel(Path(temp))
+            selection = json.dumps([{"idea":"去公园", "nextStep":"查开放时间"}, {"idea":"沿途拍照"}])
+            data = {"provider":"builtin", "model":MODEL_NAME, "mode":"outline", "card":{"idea":selection}}
+            markdown = "# 周末计划\n\n- 查开放时间\n- 沿途拍照"
+            with patch.object(model, "run", return_value=markdown) as run:
+                self.assertEqual(handle("run", data, model), {"text":markdown})
+                self.assertEqual(run.call_args.args[2]["idea"], selection)
+
     def test_install_endpoint_requires_a_signed_in_local_owner_and_fixed_inputs(self):
         from server import make_server
         with tempfile.TemporaryDirectory() as temp, make_server("127.0.0.1", 0, Path(temp)) as server:

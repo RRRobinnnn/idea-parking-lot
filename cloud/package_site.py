@@ -47,16 +47,20 @@ function parkingStatic(request) {
         static_handler.replace("ASSETS_JSON", json.dumps(assets, ensure_ascii=False)) +
         worker.replace(fallback, "return parkingStatic(request);"))
     schema = (ROOT / "cloud" / "schema.sql").read_text()
+    trash = ROOT / "cloud/migrations/0001_trash.sql"
     with sqlite3.connect(":memory:") as db:
         db.executescript(schema)
+        db.executescript(trash.read_text(encoding="utf-8"))
     migrations = SITE / "drizzle"
     (migrations / "meta").mkdir(parents=True, exist_ok=True)
     statements = [s.strip() + ";" for s in schema.split(";") if s.strip()]
     (migrations / "0000_parking.sql").write_text("\n--> statement-breakpoint\n".join(statements) + "\n")
+    shutil.copyfile(trash, migrations / trash.name)
     journal = {"version": "7", "dialect": "sqlite", "entries": [
-        {"idx": 0, "version": "6", "when": 1796169600000, "tag": "0000_parking", "breakpoints": True}]}
+        {"idx": 0, "version": "6", "when": 1796169600000, "tag": "0000_parking", "breakpoints": True},
+        {"idx": 1, "version": "6", "when": 1796169600001, "tag": trash.stem, "breakpoints": True}]}
     (migrations / "meta" / "_journal.json").write_text(json.dumps(journal) + "\n")
-    print(f"Prepared {len(assets)} public assets, one Worker and one schema migration.")
+    print(f"Prepared {len(assets)} public assets, one Worker and two schema migrations.")
 
 
 if __name__ == "__main__":

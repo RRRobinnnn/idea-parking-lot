@@ -11,14 +11,21 @@ const lockKey = "parking.v3.signed-out";
 const storageOwner = (account) => encodeURIComponent(JSON.stringify([account.accountKey, account.id, account.email]));
 const snapshotKey = (account) => "parking.v3.cards." + storageOwner(account);
 const queuePrefix = (account) => "parking.v3.queue." + storageOwner(account) + ".";
+const pinPrefix = (account) => "parking.v3.pin." + storageOwner(account) + ".";
 const pageNonce = newId();
 const selected = new Set();
-let user = null, cards = [], visible = [], archived = false, register = false;
+const moving = new Set();
+const viewNames = {active:"我的灵感", archived:"已归档", trash:"回收站"};
+const dateFormat = new Intl.DateTimeFormat("zh-CN", {year:"numeric", month:"short", day:"numeric"});
+let user = null, cards = [], visible = [], view = "active", register = false;
+let undo = null, undoTimer;
 let online = false, reading = false, epoch = 0, revision = 0, rendered = "";
 let editBase = null, exportItems = [], reviewCards = [], reviewIndex = 0, aiResult = null;
 let aiTicket = 0, modelTicket = 0, toastTimer, authBusy = false, pairUrl = null, captureBusy = false;
 let managing = false, quickTicket = 0, quickOriginal = null, quickSuggestion = null;
 let downloadTicket = 0, downloadPoll;
+let outlineTicket = 0, outlineInput = "";
+let captureRetries = new WeakMap();
 const modelKey = "parking.model-preference";
 
 function readLocal(key, fallback) {
@@ -98,6 +105,8 @@ function updateAuthMode() {
 }
 function clearPrivate() {
   aiTicket++; modelTicket++; revision++;
+  clearOutline();
+  captureBusy = false; $("capture-form").inert = false;
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   for (const form of [$("capture-form"), $("edit-form")]) form.reset();
   for (const id of ["account-email","edit-original","edit-feedback","ai-preview","ai-message","edit-error","export-error","export-count",
@@ -108,7 +117,8 @@ function clearPrivate() {
   $("results").replaceChildren();
   $("tag-filter").replaceChildren(new Option("全部标签", ""));
   delete $("tag-filter").dataset.tags;
-  $("count-active").textContent = $("count-archived").textContent = "0";
+  for (const name of Object.keys(viewNames)) $("count-" + name).textContent = "0";
+  clearUndo(); moving.clear();
   $("selection-bar").hidden = true;
   resetCaptureTools();
   $("workspace-menu").open = false;
@@ -116,7 +126,7 @@ function clearPrivate() {
   $("select-all").checked = false;
   selected.clear();
   cards = []; visible = []; reviewCards = []; exportItems = []; editBase = aiResult = pairUrl = null;
-  archived = false; online = false; rendered = "";
+  view = "active"; online = false; rendered = "";
 }
 function changeUser(next, remember = true) {
   if (next && !next.accountKey) throw new Error("服务需要更新账户数据，请重启最新版本后再登录。");
@@ -147,7 +157,7 @@ function changeUser(next, remember = true) {
     $("organize-new").hidden = !canUseAI();
     $("model-settings").hidden = !canUseAI();
     $("capture-submit").disabled = false;
-    setView(false);
+    setView("active");
   } else {
     $("auth-email").value = ""; register = false; updateAuthMode();
   }
@@ -267,6 +277,33 @@ async function signOut() {
   }
 }
 
+function cardView(item) { return item.deleted ? "trash" : item.archived ? "archived" : "active"; }
+function pinKeys(item) {
+  const prefix = pinPrefix(user), keys = [prefix + item.id];
+  // An offline draft can acquire its star before the server assigns it an id.
+  if (!item.pending && item.requestId) keys.push(prefix + "pending-" + item.requestId);
+  return keys;
+}
+function togglePin(item) {
+  const keys = pinKeys(item);
+  try {
+    if (item.pinned) {
+      for (const key of keys) localStorage.removeItem(key);
+    } else writeLocal(keys[0], true);
+  } catch { toast("这台设备暂时无法保存置顶设置。"); }
+  render();
+}
+function moveButton(item, field, label, icon) {
+  const button = document.createElement("button");
+  button.type = "button"; button.className = "row-action";
+  if (field === "deleted" && !item.deleted) button.classList.add("is-delete");
+  button.dataset[field] = String(item.id);
+  button.disabled = !!item.pending || moving.has(item.id);
+  if (item.pending) button.title = "同步完成后即可操作";
+  button.innerHTML = '<svg aria-hidden="true"><use href="#i-' + icon + '"/></svg>';
+  button.append(label);
+  return button;
+}
 function makeRow(item) {
   const row = document.createElement("li"), id = String(item.id);
   if (managing) {
@@ -274,21 +311,37 @@ function makeRow(item) {
     check.dataset.select = id; check.checked = selected.has(id);
     check.setAttribute("aria-label","选择灵感：" + item.idea.slice(0,40)); row.append(check);
   }
+  const body = document.createElement("div"); body.className = "idea-body";
+  const created = new Date(item.createdAt);
+  if (item.createdAt && Number.isFinite(created.getTime())) {
+    const date = document.createElement("time"); date.className = "idea-date";
+    date.dateTime = created.toISOString(); date.textContent = dateFormat.format(created); body.append(date);
+  }
   const open = document.createElement("button"); open.type = "button"; open.dataset.id = id;
-  open.className = "idea-open"; open.textContent = item.idea; row.append(open);
+  open.className = "idea-open"; open.textContent = item.idea; body.append(open); row.append(body);
   if (item.pending || (item.status && item.status !== "parked")) {
     const badge = document.createElement("span"); badge.className = item.pending ? "pending-label" : "state-badge";
-    badge.textContent = item.pending ? "待同步" : stateText[item.status]; row.append(badge);
+    badge.textContent = item.pending ? "待同步" : stateText[item.status]; body.append(badge);
   }
   const menu = document.createElement("details"); menu.className = "menu row-menu";
   menu.innerHTML = '<summary class="icon-btn" aria-label="灵感操作"><svg aria-hidden="true"><use href="#i-more"/></svg></summary><div class="menu-list"><button type="button">复制推进提示词</button><button type="button">导出这条</button></div>';
   menu.querySelector("summary").dataset.rowMore = id;
   const [copy, save] = menu.querySelectorAll("button"); copy.dataset.prompt = id; save.dataset.export = id;
-  row.append(menu);
+  const actions = document.createElement("div"); actions.className = "row-actions";
+  if (cardView(item) === "active") {
+    const star = document.createElement("button"); star.type = "button"; star.className = "row-action row-pin";
+    star.dataset.pin = id; star.title = item.pinned ? "取消置顶" : "置顶";
+    star.setAttribute("aria-label", star.title); star.setAttribute("aria-pressed", String(item.pinned));
+    star.innerHTML = '<svg aria-hidden="true"><use href="#i-star"/></svg>'; actions.append(star);
+  }
+  if (!item.deleted) actions.append(moveButton(item,"archived",item.archived ? "移回" : "归档",item.archived ? "restore" : "archive"));
+  actions.append(moveButton(item,"deleted",item.deleted ? "恢复" : "删除",item.deleted ? "restore" : "trash"), menu);
+  row.append(actions);
   return row;
 }
 function selectionInfo() {
   $("selection-bar").hidden = selected.size === 0;
+  $("outline-selected").hidden = selected.size < 2 || view === "trash" || !canUseAI();
   $("selection-count").textContent = "已选 " + selected.size + " 条";
   const count = visible.filter((item) => selected.has(String(item.id))).length;
   $("select-all").checked = count > 0 && count === visible.length;
@@ -298,9 +351,9 @@ function render() {
   if (!user) return;
   const all = allCards(), pending = all.filter((c) => c.pending).length;
   connection(pending ? pending + " 条待同步" : online ? "已同步" : "离线", online && !pending ? "online" : "offline");
-  const ids = new Set(all.map((c) => String(c.id)));
+  const list = all.filter((item) => cardView(item) === view);
+  const ids = new Set(list.map((c) => String(c.id)));
   for (const id of selected) if (!ids.has(id)) selected.delete(id);
-  const list = all.filter((item) => !!item.archived === archived);
   const tags = [...new Set(list.flatMap((c) => c.tags || []))].sort((a, b) => a.localeCompare(b));
   const filter = $("tag-filter"), previous = filter.value;
   if (JSON.stringify(tags) !== filter.dataset.tags) {
@@ -311,30 +364,76 @@ function render() {
   const query = $("search").value.trim().toLowerCase();
   visible = list.filter((item) => (!filter.value || item.tags?.includes(filter.value)) &&
     [item.idea, item.source, item.nextStep, item.original, item.notes, ...(item.tags || [])].some((v) => v?.toLowerCase().includes(query)));
-  $("count-active").textContent = all.filter((c) => !c.archived).length;
-  $("count-archived").textContent = all.filter((c) => c.archived).length;
+  if (view === "active") {
+    visible = visible.map(item => ({...item, pinned: pinKeys(item).some(key => readLocal(key, false) === true)}));
+    visible.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  }
+  for (const name of Object.keys(viewNames)) $("count-" + name).textContent = all.filter((item) => cardView(item) === name).length;
   $("view-count").textContent = visible.length + " 条";
-  const signature = JSON.stringify([visible, [...selected], managing]);
+  const signature = JSON.stringify([visible, [...selected], [...moving], managing]);
   if (signature !== rendered) {
     const focused = document.activeElement?.dataset || {};
     $("results").replaceChildren(...visible.map(makeRow)); rendered = signature;
-    for (const name of ["id","prompt","select"]) {
+    for (const name of ["id","prompt","select","pin","archived","deleted","export"]) {
       if (focused[name]) $("results").querySelector('[data-' + name + '="' + CSS.escape(focused[name]) + '"]')?.focus({preventScroll:true});
     }
   }
   selectionInfo();
   $("list-message").textContent = visible.length ? "" : query || filter.value ? "没有匹配的灵感。" :
-    archived ? "还没有归档的灵感。" : "停车场还空着，写下你的第一个想法吧。";
+    {active:"写下第一条灵感，它会出现在这里。", archived:"还没有归档的灵感。", trash:"回收站是空的。"}[view];
   $("list-message").hidden = !!visible.length;
+  if ($("review-dialog").open) {
+    const previous = reviewIndex;
+    while (reviewCards[reviewIndex] && !cards.some((card) => card.id === reviewCards[reviewIndex].id && cardView(card) === "active")) reviewIndex++;
+    if (previous !== reviewIndex) showReview();
+  }
 }
 function setView(value) {
-  archived = value;
-  $("tab-active").setAttribute("aria-pressed", String(!archived));
-  $("tab-archived").setAttribute("aria-pressed", String(archived));
-  $("view-title").textContent = archived ? "已归档" : "我的灵感";
-  $("capture-form").hidden = archived;
+  view = value;
+  for (const name of Object.keys(viewNames)) $("tab-" + name).setAttribute("aria-pressed", String(name === view));
+  $("view-title").textContent = viewNames[view];
+  $("capture-form").hidden = view !== "active";
   $("workspace-menu").open = false;
   setManaging(false);
+}
+function clearUndo() {
+  clearTimeout(undoTimer); undo = null;
+  $("undo-bar").hidden = true; $("undo-message").textContent = "";
+}
+function offerUndo(record, field) {
+  clearUndo();
+  undo = {record, field};
+  $("status").textContent = "";
+  $("undo-message").textContent = record.deleted ? "已移入回收站" : field === "deleted" ? "已恢复到" + viewNames[cardView(record)] :
+    record.archived ? "已归档" : "已移回我的灵感";
+  $("undo-bar").hidden = false;
+  undoTimer = setTimeout(clearUndo, 9000);
+}
+async function moveCard(item, field, undoing = false) {
+  if (!user || item.pending || moving.has(item.id)) return;
+  const owner = user, generation = epoch, previous = undo;
+  moving.add(item.id); render();
+  try {
+    const saved = await api("/api/ideas/" + item.id, "PATCH", {version:item.version, [field]:!item[field]}, owner);
+    if (!owned(owner, generation)) return;
+    accept(saved);
+    if (!undoing) offerUndo(saved,field);
+    else {
+      if (undo === previous) clearUndo();
+      toast("已撤销");
+    }
+  } catch (error) {
+    if (!owned(owner, generation)) return;
+    if (error.current) {
+      accept(error.current);
+      if (undoing && undo === previous) clearUndo();
+      toast("这条灵感已更新，请核对后重新操作。");
+    } else if (field === "deleted" && error.status === 400 && !Object.hasOwn(item,"deleted")) {
+      toast("当前服务暂不支持回收站，请更新并重新启动服务。");
+    } else toast(error.message);
+  } finally {
+    if (owned(owner,generation)) { moving.delete(item.id); render(); }
+  }
 }
 function setManaging(value) {
   managing = value;
@@ -350,6 +449,7 @@ function showField(id, visible, focus = false) {
   if (focus && visible) $(id).focus();
 }
 function resetCaptureTools() {
+  captureRetries = new WeakMap();
   quickOriginal = null; clearQuickPreview();
   $("capture-details").open = false;
   for (const field of ["new-source","new-next","new-tags"]) showField(field, false);
@@ -366,34 +466,85 @@ function fieldValues(prefix) {
   }
   return card;
 }
-async function saveNew(draft, original) {
+async function saveCaptureEntry(key, data, createdAt, owner, generation) {
+  let attempt = captureRetries.get(key);
+  if (!attempt) {
+    try {
+      writeLocal(queuePrefix(owner) + data.requestId, {data, createdAt});
+      return;
+    } catch {
+      // Replay this exact creation if a direct response is lost, even if storage becomes available again.
+      attempt = {create:data, base:data};
+      captureRetries.set(key, attempt);
+    }
+  }
+  let record = await api("/api/ideas", "POST", attempt.create, owner);
+  if (!owned(owner, generation)) return;
+  if (record.archived || record.deleted) throw new Error("这条灵感已经归档或删除。请先在列表中核对。");
+  const patch = {};
+  const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const field of Object.keys(labels)) {
+    const wasSent = attempt.sent && Object.hasOwn(attempt.sent, field);
+    if (wasSent && equal(record[field], attempt.sent[field])) {
+      attempt.base = {...attempt.base, [field]:record[field]};
+    }
+    if (equal(data[field], record[field]) || (!wasSent && equal(data[field], attempt.base[field]))) continue;
+    if (!equal(record[field], attempt.base[field])) {
+      throw new Error("另一端已修改" + labels[field] + "。请核对列表里的版本，再决定如何保留草稿。");
+    }
+    patch[field] = data[field];
+  }
+  if (Object.keys(patch).length) {
+    attempt.sent = patch;
+    record = await api("/api/ideas/" + record.id, "PATCH", {...patch, version:record.version}, owner);
+    if (!owned(owner, generation)) return;
+  }
+  accept(record); captureRetries.delete(key);
+}
+async function saveNew(draft, original, rows = [], singleKey = $("capture-form")) {
   if (!user || captureBusy) return false;
   const owner = user, generation = epoch;
-  const entry = {data: {...draft, original, requestId: newId()}, createdAt: new Date().toISOString()};
-  captureBusy = true; $("capture-submit").disabled = true;
+  const now = Date.now();
+  const entries = rows.length ? rows.map((row, index) => {
+    const idea = row.querySelector("textarea").value.trim();
+    if (!idea || [...idea].length > 20000) throw new Error("每条选中的灵感需要有正文，最多 20000 字。");
+    return {row, data:{...draft, idea, original, requestId:row.dataset.requestId}, createdAt:new Date(now - index).toISOString()};
+  }).reverse() : [{data:{...draft, original, requestId:captureRetries.get(singleKey)?.create.requestId || newId()}, createdAt:new Date(now).toISOString()}];
+  const form = $("capture-form");
+  captureBusy = true; form.inert = true; $("capture-submit").disabled = true;
   try {
-    try { writeLocal(queuePrefix(owner) + entry.data.requestId, entry); }
-    catch {
-      const record = await api("/api/ideas", "POST", entry.data, owner);
+    for (const {row, data, createdAt} of entries) {
       if (!owned(owner, generation)) return false;
-      accept(record);
+      await saveCaptureEntry(row || singleKey, data, createdAt, owner, generation);
+      if (!owned(owner, generation)) return false;
+      row?.remove();
     }
-    if (!owned(owner, generation)) return false;
-    $("capture-form").reset(); resetCaptureTools();
-    setView(false);
-    toast(online ? "想法已停放" : "已离线保存，联网后会自动同步");
-    void refresh();
-    try { bridge()?.postMessage({action: "captureSaved"})?.catch?.(() => {}); } catch {}
+    if (!$("quick-split").childElementCount) {
+      form.reset(); resetCaptureTools();
+      setView("active");
+      try { bridge()?.postMessage({action: "captureSaved"})?.catch?.(() => {}); } catch {}
+    } else {
+      $("quick-ai-message").textContent = "已保存所选灵感，还可以继续编辑其余草稿。";
+    }
+    toast((online ? "已保存" : "已离线保存") + (rows.length ? " " + rows.length + " 条灵感" : "灵感"));
     return true;
   } finally {
-    captureBusy = false;
-    $("capture-submit").disabled = !user;
+    if (owned(owner, generation)) {
+      form.inert = false; captureBusy = false;
+      updateQuickSave(); render(); void refresh();
+    }
   }
 }
 async function createIdea(event) {
   event.preventDefault();
-  try { await saveNew(fieldValues("new"), quickOriginal ?? $("new-idea").value); }
-  catch (error) { toast(error.message + " 草稿仍保留在输入框中。"); }
+  const generation = epoch;
+  try {
+    const rows = [...$("quick-split").children].filter(row => row.querySelector("input").checked);
+    if (!$("quick-split").hidden && !rows.length) return;
+    await saveNew(fieldValues("new"), quickOriginal ?? $("new-idea").value, rows);
+  } catch (error) {
+    if (epoch === generation) toast(error.message + " 未保存的草稿仍可编辑。");
+  }
 }
 function showEditor(item) {
   editBase = item; aiResult = null; aiTicket++; modelTicket++;
@@ -411,6 +562,7 @@ function showEditor(item) {
   $("ai-run").disabled = false;
   $("edit-title").textContent = "编辑灵感";
   $("edit-archive").textContent = item.archived ? "移回停放中" : "归档";
+  $("edit-archive").hidden = !!item.deleted;
   $("edit-submit").textContent = "保存";
   $("edit-submit").disabled = $("edit-archive").disabled = !!item.pending;
   $("edit-error").textContent = item.pending ? "已离线保存。完成同步后即可修改这条灵感。" : "";
@@ -427,6 +579,7 @@ function showConflict(current, draft) {
   }
   editBase = current; accept(current);
   $("edit-archive").textContent = current.archived ? "移回停放中" : "归档";
+  $("edit-archive").hidden = !!current.deleted;
   $("edit-error").textContent = ["另一端刚修改了这条灵感。请核对草稿，再保存。", ...other].join("\n");
 }
 async function saveEdit(move = false) {
@@ -438,14 +591,14 @@ async function saveEdit(move = false) {
   controls.forEach((el) => { el.disabled = true; });
   const closer = $("edit-dialog").querySelector("[data-close-dialog]"); closer.disabled = true;
   try {
-    if (base.unsaved) await saveNew(draft, base.original);
+    if (base.unsaved) await saveNew(draft, base.original, [], base);
     else {
       const patch = Object.fromEntries(Object.entries(draft).filter(([key, val]) => JSON.stringify(val) !== JSON.stringify(base[key])));
       if (move) patch.archived = !base.archived;
       if (Object.keys(patch).length) {
         const rec = await api("/api/ideas/" + base.id, "PATCH", {...patch, version: base.version}, owner);
         if (!owned(owner, generation) || editBase !== base) return;
-        accept(rec); toast(move ? (rec.archived ? "已归档" : "已移回停放中") : "修改已保存");
+        accept(rec); if (move) offerUndo(rec,"archived"); else toast("修改已保存");
       }
     }
     if (owned(owner, generation)) $("edit-dialog").close();
@@ -458,7 +611,7 @@ async function saveEdit(move = false) {
 
 function openReview() {
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const eligible = cards.filter((item) => !item.archived && (!item.status || item.status === "parked") &&
+  const eligible = cards.filter((item) => cardView(item) === "active" && (!item.status || item.status === "parked") &&
     (!item.reviewedAt || Date.parse(item.reviewedAt) < cutoff));
   const age = (item) => item.reviewedAt || item.createdAt || "";
   eligible.sort((a, b) => age(a).localeCompare(age(b)));
@@ -496,8 +649,8 @@ async function decideReview(action) {
   } catch (error) {
     if (!owned(owner, generation) || reviewCards[reviewIndex] !== item) return;
     if (error.current) {
-      accept(error.current); reviewCards[reviewIndex] = error.current; showReview();
-      $("review-error").textContent = "这条灵感已在另一端更新，请重新核对。";
+      reviewCards[reviewIndex] = error.current; accept(error.current); showReview();
+      $("review-error").textContent = cardView(error.current) === "active" ? "这条灵感已在另一端更新，请重新核对。" : "这条灵感已移出当前回顾。";
     } else $("review-error").textContent = error.message;
   } finally { buttons.forEach((b) => { b.disabled = false; }); }
 }
@@ -540,9 +693,34 @@ function openModelSettings() {
   $("workspace-menu").open = false; $("settings-provider").value = preferredModel().provider;
   $("model-dialog").showModal(); void loadModels();
 }
+function updateQuickSave() {
+  const splitting = !$("quick-split").hidden;
+  const count = $("quick-split").querySelectorAll("input:checked").length;
+  $("capture-save-label").textContent = splitting ? "保存 " + count + " 条" : "保存";
+  $("capture-submit").disabled = !user || captureBusy || (splitting && !count);
+}
+function showSplitIdeas(ideas) {
+  const rows = ideas.map((idea, index) => {
+    const row = document.createElement("div"), check = document.createElement("input"), input = document.createElement("textarea");
+    row.className = "split-row"; row.dataset.requestId = newId();
+    check.type = "checkbox"; check.checked = true; check.setAttribute("aria-label", "选择第 " + (index + 1) + " 条灵感");
+    input.rows = 2; input.maxLength = 20000; input.value = idea;
+    input.setAttribute("aria-label", "第 " + (index + 1) + " 条灵感正文");
+    row.append(check, input);
+    return row;
+  });
+  $("quick-split").replaceChildren(...rows); $("quick-split").hidden = false;
+  $("new-idea").readOnly = true; $("voice-toggle").disabled = true;
+  $("quick-ai-message").textContent = "拆成了 " + ideas.length + " 条灵感，可修改后勾选保存。";
+  if (["new-source","new-next","new-tags"].some(id => $(id).value.trim())) $("quick-ai-message").textContent += " 补充信息会附在每条灵感上。";
+  $("quick-ai-dismiss").textContent = "保留为一条"; updateQuickSave();
+}
 function clearQuickPreview() {
   quickTicket++; quickSuggestion = null;
   $("quick-ai").hidden = true; $("quick-ai-message").textContent = $("quick-ai-preview").textContent = "";
+  $("quick-split").replaceChildren(); $("quick-split").hidden = true;
+  $("new-idea").readOnly = false; $("voice-toggle").disabled = false;
+  $("quick-ai-dismiss").textContent = "保留原稿"; updateQuickSave();
   for (const id of ["quick-ai-preview","quick-ai-apply","quick-ai-dismiss","quick-ai-undo","quick-ai-settings","quick-ai-copy","quick-ai-install"]) $(id).hidden = true;
   $("organize-new").disabled = false;
 }
@@ -557,10 +735,15 @@ async function quickClean() {
     const selectedModel = await resolveModel(owner,current);
     if (!selectedModel || !current()) return;
     const card = {idea:raw, source:$("new-source").value, nextStep:$("new-next").value};
-    const answer = await feature().runAI(selectedModel.provider, selectedModel.model, "clean", card, owner);
+    const answer = await feature().runAI(selectedModel.provider, selectedModel.model, "split", card, owner);
     if (!current()) return;
-    const text = (answer.idea || answer.text || "").trim();
-    if (!text || [...text].length > 20000) throw new Error("模型未返回可保存的整理稿。你可以保留原稿或重试。");
+    const ideas = answer.ideas;
+    if (!Array.isArray(ideas) || !ideas.length || ideas.length > 12 ||
+        ideas.some(idea => typeof idea !== "string" || !idea.trim() || [...idea].length > 20000)) {
+      throw new Error("模型未返回可保存的整理稿。你可以保留原稿或重试。");
+    }
+    if (ideas.length > 1) { showSplitIdeas(ideas); return; }
+    const text = ideas[0].trim();
     if (text === raw.trim()) { clearQuickPreview(); toast("这句话可以直接保存。"); return; }
     quickSuggestion = {before:raw, text};
     $("quick-ai-message").textContent = "整理预览"; $("quick-ai-preview").textContent = text;
@@ -572,7 +755,7 @@ async function quickClean() {
       $("quick-ai-install").hidden = !feature().canDownloadModel();
       $("quick-ai-dismiss").hidden = true;
     }
-  } finally { if (current()) $("organize-new").disabled = false; }
+  } finally { if (current()) $("organize-new").disabled = !$("quick-split").hidden; }
 }
 function acceptQuickPreview() {
   if (!quickSuggestion || $("new-idea").value !== quickSuggestion.before) return;
@@ -677,6 +860,51 @@ async function copyPrompt(item, mode) {
     $("prompt-dialog").showModal(); $("manual-prompt").select();
   }
 }
+function clearOutline() {
+  outlineTicket++; outlineInput = "";
+  $("outline-text").value = $("outline-message").textContent = "";
+  for (const id of ["outline-text","outline-retry","outline-settings","outline-copy","outline-download"]) $(id).hidden = true;
+}
+function openOutline() {
+  const items = allCards().filter(item => !item.deleted && selected.has(String(item.id)));
+  if (items.length < 2) return;
+  clearOutline();
+  outlineInput = JSON.stringify(items.map(({idea,source,nextStep,tags,notes}) =>
+    Object.fromEntries(Object.entries({idea,source,nextStep,tags,notes}).filter(([,value]) => value?.length))));
+  $("outline-dialog").showModal();
+  if ([...outlineInput].length > 20000) {
+    $("outline-message").textContent = "所选内容超过本地模型的单次输入上限。请减少选择，或复制提示词。";
+    $("outline-copy").hidden = false; return;
+  }
+  void generateOutline();
+}
+async function generateOutline() {
+  const owner = user, generation = epoch, ticket = ++outlineTicket;
+  const current = () => owned(owner,generation) && ticket === outlineTicket && $("outline-dialog").open;
+  $("outline-message").textContent = "正在用本地模型整理所选灵感…";
+  for (const id of ["outline-settings","outline-copy","outline-retry"]) $(id).hidden = true;
+  try {
+    const model = await resolveModel(owner,current);
+    if (!model || !current()) return;
+    const result = await feature().runAI(model.provider, model.model, "outline", {idea:outlineInput}, owner);
+    if (!current()) return;
+    if (typeof result.text !== "string" || !result.text.trim()) throw new Error("模型未生成提纲，请重试。");
+    $("outline-text").value = result.text.trim();
+    $("outline-message").textContent = "可以直接修改提纲，再导出 Markdown。";
+    $("outline-text").hidden = $("outline-download").hidden = false;
+  } catch (error) {
+    if (!current()) return;
+    $("outline-message").textContent = error.message;
+    for (const id of ["outline-settings","outline-copy","outline-retry"]) $(id).hidden = false;
+  }
+}
+async function downloadOutline() {
+  const text = $("outline-text").value, ticket = outlineTicket;
+  if (!text.trim()) { $("outline-text").focus(); return; }
+  const current = () => ticket === outlineTicket && $("outline-dialog").open;
+  try { await feature().exportOutline(text, current); }
+  catch (error) { if (current()) $("outline-message").textContent = error.message; }
+}
 function openExport(items) {
   if (!items.length) return;
   exportItems = items; $("export-count").textContent = "已选择 " + items.length + " 条灵感";
@@ -705,8 +933,8 @@ function connectPhone() {
   $("connect-dialog").showModal();
 }
 window.parkingQuickCapture = function () {
-  if (!user || document.querySelector("dialog[open]") || captureBusy) return false;
-  if (archived) setView(false);
+  if (!user || document.querySelector("dialog[open]") || captureBusy || !$("quick-split").hidden) return false;
+  if (view !== "active") setView("active");
   $("new-idea").focus(); return true;
 };
 window.parkingOwnerToken = () => user ? pageNonce + "." + epoch + "." + user.accountKey : null;
@@ -720,7 +948,7 @@ window.parkingCapture = function (text, token) {
 window.parkingVoiceStatus = (message) => { if (typeof message === "string") toast(message); };
 let voiceHeld = false;
 function voiceStart(event) {
-  if (voiceHeld || !user || (!bridge() && !feature()?.canRecord?.()) || (event.type === "keydown" && !["Enter"," "].includes(event.key))) return;
+  if (voiceHeld || !user || $("voice-toggle").disabled || (!bridge() && !feature()?.canRecord?.()) || (event.type === "keydown" && !["Enter"," "].includes(event.key))) return;
   event.preventDefault(); voiceHeld = true; $("voice-toggle").setAttribute("aria-pressed","true");
   if (event.pointerId !== undefined) $("voice-toggle").setPointerCapture(event.pointerId);
   if (bridge()) bridge().postMessage({action:"voiceStart"});
@@ -750,7 +978,8 @@ $("edit-dialog").addEventListener("close", () => { aiTicket++; modelTicket++; ed
 $("organize-new").addEventListener("click", quickClean);
 $("new-idea").addEventListener("input", () => { clearQuickPreview(); if (!$("new-idea").value) quickOriginal = null; });
 $("quick-ai-apply").addEventListener("click", acceptQuickPreview);
-$("quick-ai-dismiss").addEventListener("click", clearQuickPreview);
+$("quick-ai-dismiss").addEventListener("click", () => { clearQuickPreview(); $("new-idea").focus(); });
+$("quick-split").addEventListener("change", updateQuickSave);
 $("quick-ai-undo").addEventListener("click", undoQuickPreview);
 $("model-settings").addEventListener("click", openModelSettings);
 $("quick-ai-settings").addEventListener("click", openModelSettings);
@@ -758,7 +987,7 @@ $("quick-ai-install").addEventListener("click", openModelDownload);
 $("settings-install").addEventListener("click", openModelDownload);
 $("download-model-start").addEventListener("click", () => updateModelDownload(true));
 $("download-model-dialog").addEventListener("close", () => { downloadTicket++; clearTimeout(downloadPoll); $("download-model-start").hidden = $("download-model-progress").hidden = true; });
-$("quick-ai-copy").addEventListener("click", () => copyPrompt({idea:$("new-idea").value}, "clean"));
+$("quick-ai-copy").addEventListener("click", () => copyPrompt({idea:$("new-idea").value}, "split"));
 $("settings-provider").addEventListener("change", loadModels); $("settings-model").addEventListener("change", rememberModel);
 $("settings-refresh").addEventListener("click", loadModels);
 $("ai-mode").addEventListener("change", () => {
@@ -787,6 +1016,12 @@ $("export-one").addEventListener("click", () => {
   openExport([allCards().find((card) => String(card.id) === String(editBase.id)) || editBase]);
 });
 $("export-selected").addEventListener("click", () => openExport(allCards().filter((item) => selected.has(String(item.id)))));
+$("outline-selected").addEventListener("click", openOutline);
+$("outline-dialog").addEventListener("close", clearOutline);
+$("outline-retry").addEventListener("click", generateOutline);
+$("outline-settings").addEventListener("click", openModelSettings);
+$("outline-copy").addEventListener("click", () => copyPrompt({idea:outlineInput}, "outline"));
+$("outline-download").addEventListener("click", downloadOutline);
 $("clear-selected").addEventListener("click", () => { selected.clear(); render(); });
 $("export-form").addEventListener("submit", downloadExport);
 $("select-all").addEventListener("change", () => {
@@ -800,10 +1035,15 @@ $("results").addEventListener("change", (e) => {
 $("results").addEventListener("click", (e) => {
   const button = e.target.closest("button");
   if (!button) return;
-  const item = allCards().find((c) => String(c.id) === (button.dataset.id || button.dataset.prompt || button.dataset.export));
+  const item = visible.find((c) => String(c.id) === (button.dataset.id || button.dataset.prompt || button.dataset.export || button.dataset.archived || button.dataset.deleted || button.dataset.pin));
   if (!item) return;
   const menu = button.closest("details"); if (menu) menu.open = false;
-  if (button.dataset.id) showEditor(item); else if (button.dataset.export) openExport([item]); else void copyPrompt(item, "next");
+  if (button.dataset.pin) togglePin(item);
+  else if (button.dataset.archived) void moveCard(item,"archived");
+  else if (button.dataset.deleted) void moveCard(item,"deleted");
+  else if (button.dataset.id) showEditor(item);
+  else if (button.dataset.export) openExport([item]);
+  else void copyPrompt(item,"next");
 });
 document.addEventListener("click", (event) => {
   for (const menu of document.querySelectorAll("details.menu[open]")) {
@@ -815,8 +1055,8 @@ document.addEventListener("keydown", (event) => {
   const menu = document.querySelector("details.menu[open]");
   if (menu) { menu.open = false; menu.querySelector("summary").focus(); }
 });
-$("tab-active").addEventListener("click", () => setView(false));
-$("tab-archived").addEventListener("click", () => setView(true));
+for (const name of Object.keys(viewNames)) $("tab-" + name).addEventListener("click", () => setView(name));
+$("undo-action").addEventListener("click", () => { if (undo) void moveCard(undo.record, undo.field, true); });
 $("search").addEventListener("input", render); $("tag-filter").addEventListener("change", render);
 $("review-button").addEventListener("click", openReview);
 for (const action of ["start","later","archive"]) $("review-" + action).addEventListener("click", () => void decideReview(action));
@@ -840,6 +1080,7 @@ if (location.protocol !== "file:") {
     if (event.key === activeKey || event.key === lockKey) {
       protectVisibleAccount(); void refresh();
     } else if (user && event.key?.startsWith(queuePrefix(user))) { render(); void refresh(); }
+    else if (user && event.key?.startsWith(pinPrefix(user))) render();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { protectVisibleAccount(); void refresh(); } else voiceStop(); });
   window.addEventListener("pageshow", (e) => { if (e.persisted) { protectVisibleAccount(); void refresh(); } });

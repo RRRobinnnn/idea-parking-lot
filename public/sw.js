@@ -1,5 +1,5 @@
 "use strict";
-const shell = "parking-shell-v4.4";
+const shell = "parking-shell-v5.2";
 const assets = ["/", "/index.html", "/app.js", "/style.css", "/qr.js", "/icon.svg", "/features.js", "/docx.js", "/manifest.webmanifest"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(shell).then((cache) => cache.addAll(assets)).then(() => self.skipWaiting()));

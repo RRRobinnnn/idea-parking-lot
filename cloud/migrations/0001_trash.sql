@@ -1,0 +1,1 @@
+ALTER TABLE ideas ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1));

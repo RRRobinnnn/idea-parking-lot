@@ -12,7 +12,7 @@
 
 脚本从 Python.org 获取 CPython 3.14.10 嵌入式运行时，从 Electron 官方 GitHub Release 获取 44.9.3 的 Windows x64 ZIP，从 Hugging Face 获取固定版本的 Systran Faster Whisper tiny。所有安装包输入的 SHA-256 在 `build.py` 与 `speech-wheels.lock` 中。构建不会读取现有账号、笔记或模型偏好。
 
-默认生成 `dist\Idea-Parking-Lot-Windows-x64-Setup.exe`，支持 `-NsisPath` 指定构建器。脚本还使用嵌入式 Windows Python 测试窗口连接、账号持久化，以及 Whisper 语音和静音检测模型加载。安装后使用开始菜单「灵感停车场」启动。开发用回归测试可在仓库根目录运行：
+安装包位于 `dist\<版本>\Idea-Parking-Lot-Windows-x64-Setup.exe`，版本来自 `windows/package.json`。支持 `-NsisPath` 指定构建器。脚本还使用嵌入式 Windows Python 测试窗口连接、账号持久化，以及 Whisper 语音和静音检测模型加载。安装后使用开始菜单「灵感停车场」启动。开发用回归测试可在仓库根目录运行：
 
 ```powershell
 python -B -m unittest windows.test_desktop test_server test_web_transcribe
