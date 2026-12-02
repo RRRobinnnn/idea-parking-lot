@@ -5,12 +5,18 @@ on:
       tag:
         description: Release tag to install and test
         required: true
-        default: v1.0.0
+        default: v2.1.0
+      sha256:
+        description: SHA-256 of the local Windows installer to verify
+        required: true
 permissions:
   contents: read
 jobs:
   install:
     runs-on: windows-2022
+    # GitHub only exposes draft releases to callers with repository push access.
+    permissions:
+      contents: write
     timeout-minutes: 25
     defaults:
       run:
@@ -18,19 +24,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify checksum and install
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          EXPECTED_SHA: ${{ inputs.sha256 }}
         run: |
+          if ($env:GITHUB_REF -cne "refs/tags/$env:RELEASE_TAG" -or $env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Dispatch from the release tag' }
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA -or $env:EXPECTED_SHA -notmatch '^[0-9a-fA-F]{64}$') { throw 'Unexpected commit or checksum input' }
           $name = 'Idea-Parking-Lot-Windows-x64-Setup.exe'
-          gh release download $env:RELEASE_TAG --pattern $name --pattern SHA256SUMS.txt --dir $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { throw 'Release assets unavailable' }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json | Where-Object tag_name -CEQ $env:RELEASE_TAG
+          if ($LASTEXITCODE -or @($release).Count -ne 1) { throw 'Candidate release unavailable' }
+          foreach ($filename in @($name, 'SHA256SUMS.txt')) {
+            $asset = $release.assets | Where-Object name -CEQ $filename
+            if (@($asset).Count -ne 1 -or $asset.state -ne 'uploaded') { throw "Candidate asset unavailable: $filename" }
+            $dest = Join-Path $env:RUNNER_TEMP $filename
+            curl.exe --silent --show-error --fail --location --retry 3 --header "Authorization: Bearer $env:GH_TOKEN" --header 'Accept: application/octet-stream' --output $dest $asset.url
+            if ($LASTEXITCODE -or "sha256:$((Get-FileHash $dest -Algorithm SHA256).Hash)" -ne $asset.digest) { throw "GitHub asset digest mismatch: $filename" }
+          }
           $file = Join-Path $env:RUNNER_TEMP $name
           $expected = Get-Content "$env:RUNNER_TEMP/SHA256SUMS.txt" | Where-Object { ($_ -split '\s+')[1] -eq $name }
-          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne ($expected -split '\s+')[0]) { throw 'Installer checksum mismatch' }
+          if (@($expected).Count -ne 1 -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $env:EXPECTED_SHA -or ($expected -split '\s+')[0] -ne $env:EXPECTED_SHA) { throw 'Installer checksum mismatch' }
+          Write-Host "Verified $name SHA-256 $env:EXPECTED_SHA at commit $env:GITHUB_SHA"
+      - name: Install verified candidate
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'Idea-Parking-Lot-Windows-x64-Setup.exe'
           $installer = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
           if ($installer.ExitCode) { throw "Installation failed: $($installer.ExitCode)" }
       - name: Start desktop and verify the window

@@ -61,6 +61,16 @@ def main():
                                       "mode":"clean", "card":{"idea":"呃，周五先问两个人，不要发问卷。"}})
                 assert status == 200 and isinstance(result["idea"],str) and result["idea"].strip(), result
                 print("PASS 包内 Python + 本机 HTTP：已重验模型/运行时、完成离线安装并真实生成。人工样例：",result["idea"])
+                status, split = post(base+"run", {"provider":"builtin", "model":managed_model.MODEL_NAME,
+                                     "mode":"split", "card":{"idea":"我想在学校办一个电影节。另一个想法：我想写一本关于火星的小说。"}})
+                assert status == 200 and len(split["ideas"]) == 2, split
+                assert "电影节" in split["ideas"][0] and "火星" in split["ideas"][1], split
+                selected = [{"idea":"电影节要邀请学生导演。"},{"idea":"放映之后安排访谈。"}]
+                status, outline = post(base+"run", {"provider":"builtin", "model":managed_model.MODEL_NAME,
+                                       "mode":"outline", "card":{"idea":json.dumps(selected,ensure_ascii=False)}})
+                assert status == 200 and "电影" in outline["text"] and "访谈" in outline["text"], outline
+                assert any(line.lstrip().startswith(("#", "-", "*", "1.")) for line in outline["text"].splitlines()), outline
+                print("PASS 离线拆分与 Markdown 提纲：",split["ideas"],outline["text"])
             finally:
                 service.shutdown()
                 worker.join()
