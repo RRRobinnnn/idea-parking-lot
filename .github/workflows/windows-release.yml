@@ -56,5 +56,5 @@ jobs:
           if ($LASTEXITCODE) { throw 'Installed account test failed' }
           & $python -B -c "import sys; from faster_whisper import WhisperModel; WhisperModel(sys.argv[1],device='cpu',compute_type='int8',local_files_only=True)" "$env:PARKING_TEST_SERVICE/speech-model"
           if ($LASTEXITCODE) { throw 'Offline speech engine failed' }
-          & $python -B mac/check_managed_model.py $env:PARKING_TEST_SERVICE
+          & $python -X utf8 -B mac/check_managed_model.py $env:PARKING_TEST_SERVICE
           if ($LASTEXITCODE) { throw 'First-use model installation or offline text inference failed' }
