@@ -1,0 +1,60 @@
+name: Verify Windows installer
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to install and test
+        required: true
+        default: v1.0.0
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - name: Verify checksum and install
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          $name = 'Idea-Parking-Lot-Windows-x64-Setup.exe'
+          gh release download $env:RELEASE_TAG --pattern $name --pattern SHA256SUMS.txt --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { throw 'Release assets unavailable' }
+          $file = Join-Path $env:RUNNER_TEMP $name
+          $expected = Get-Content "$env:RUNNER_TEMP/SHA256SUMS.txt" | Where-Object { ($_ -split '\s+')[1] -eq $name }
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne ($expected -split '\s+')[0]) { throw 'Installer checksum mismatch' }
+          $installer = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
+          if ($installer.ExitCode) { throw "Installation failed: $($installer.ExitCode)" }
+      - name: Start desktop and verify the window
+        run: |
+          $exe = "$env:LOCALAPPDATA/Programs/Idea Parking Lot/IdeaParkingLot.exe"
+          $gui = Start-Process -FilePath $exe -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 500
+              $gui.Refresh()
+              if ($gui.HasExited) { throw "Desktop process exited: $($gui.ExitCode)" }
+            } while (!$gui.MainWindowHandle -and (Get-Date) -lt $deadline)
+            if (!$gui.MainWindowHandle) { throw 'No desktop window was created' }
+            Write-Host "Opened: $($gui.MainWindowTitle)"
+          } finally { if (!$gui.HasExited) { $null = $gui.CloseMainWindow(); $null = $gui.WaitForExit(10000) } }
+      - name: Test installed account database, speech engine, and offline text model
+        run: |
+          $env:PARKING_TEST_SERVICE = "$env:LOCALAPPDATA/Programs/Idea Parking Lot/resources/service"
+          $python = "$env:PARKING_TEST_SERVICE/runtime/python.exe"
+          $env:SSL_CERT_FILE = "$env:PARKING_TEST_SERVICE/runtime/Lib/site-packages/certifi/cacert.pem"
+          & $python -B windows/test_desktop.py
+          if ($LASTEXITCODE) { throw 'Installed account test failed' }
+          & $python -B -c "import sys; from faster_whisper import WhisperModel; WhisperModel(sys.argv[1],device='cpu',compute_type='int8',local_files_only=True)" "$env:PARKING_TEST_SERVICE/speech-model"
+          if ($LASTEXITCODE) { throw 'Offline speech engine failed' }
+          & $python -B mac/check_managed_model.py $env:PARKING_TEST_SERVICE
+          if ($LASTEXITCODE) { throw 'First-use model installation or offline text inference failed' }

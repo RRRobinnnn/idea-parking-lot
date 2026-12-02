@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f9f9f5">
+  <title>灵感停车场 · Idea Parking Lot</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/qr.js" defer></script>
+  <script src="/features.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m10 3 1.9 5.8L18 11l-6.1 2.2L10 19l-2-5.8L2 11l6-2.2zM19 2v4m-2-2h4"/></symbol>
+    <symbol id="i-lot" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8m-8 5h5"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9m-9 4h4"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.2h3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14m-7-7h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l4.6-.9L20 7.7a1.6 1.6 0 0 0 0-2.3L18.6 4a1.6 1.6 0 0 0-2.3 0L4.9 15.4z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18m-12 0v10"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M8.5 15.3a6.2 6.2 0 1 1 7 0c-.7.5-1.1 1.3-1.1 2.2H9.6c0-.9-.4-1.7-1.1-2.2zM10.3 21h3.4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-review" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7m-1-7V5m0 5h5m3-3v5l3 2"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/></symbol>
+  </svg>
+  <main id="auth-screen" class="auth-screen">
+    <section class="auth-card" aria-labelledby="auth-title">
+      <div class="brand"><img src="/icon.svg" width="29" height="29" alt=""><strong class="brand-name" lang="en">Idea Parking Lot</strong></div>
+      <h1 id="auth-title">登录工作区</h1>
+      <p id="auth-hint">登录后查看和保存你的灵感。</p>
+      <form id="auth-form" class="dialog-form">
+        <label for="auth-email">邮箱<input id="auth-email" type="email" name="email" autocomplete="username" maxlength="254" required></label>
+        <label for="auth-password">密码<input id="auth-password" name="password" type="password" autocomplete="current-password" required></label>
+        <p id="auth-error" class="form-error" role="alert"></p>
+        <button id="auth-submit" class="button primary" type="submit">登录<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </form>
+      <button id="auth-toggle" class="text-button" type="button">创建账号</button>
+    </section>
+  </main>
+  <div id="app-screen" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="brand"><img src="/icon.svg" width="29" height="29" alt=""><h1 class="brand-name" lang="en">Idea Parking Lot</h1></div>
+      <div class="top-actions">
+        <span class="connection"><span class="connection-dot"></span><span id="connection-label">连接中</span></span>
+        <details id="workspace-menu" class="menu"><summary class="icon-btn" aria-label="工作区菜单" title="工作区菜单"><svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+          <div class="menu-list workspace-options"><span id="account-email"></span>
+            <button id="tab-active" type="button" aria-pressed="true">我的灵感<span id="count-active">0</span></button>
+            <button id="tab-archived" type="button" aria-pressed="false">已归档<span id="count-archived">0</span></button>
+            <button id="review-button" type="button">回顾旧灵感</button>
+            <button id="model-settings" type="button" hidden>本地模型设置</button>
+            <button id="connect-button" type="button">连接手机</button>
+            <button id="logout" type="button">退出账号</button>
+          </div>
+        </details>
+      </div>
+    </header>
+    <main class="workspace">
+      <form id="capture-form" class="capture">
+        <label class="sr-only" for="new-idea">写下想法</label>
+        <textarea id="new-idea" name="idea" maxlength="20000" rows="3" required placeholder="刚刚想到了什么？"></textarea>
+        <div class="optional-fields">
+          <label id="new-source-field" for="new-source" hidden>来源<textarea id="new-source" maxlength="20000" rows="2" placeholder="什么触发了这个想法？"></textarea></label>
+          <label id="new-next-field" for="new-next" hidden>下一步<textarea id="new-next" maxlength="20000" rows="2" placeholder="接下来想做什么？"></textarea></label>
+          <label id="new-tags-field" for="new-tags" hidden>标签<input id="new-tags" placeholder="多个标签用逗号分开"></label>
+        </div>
+        <div id="quick-ai" class="quick-ai" hidden>
+          <p id="quick-ai-message" role="status"></p><p id="quick-ai-preview" hidden></p>
+          <div class="preview-actions"><button id="quick-ai-apply" type="button" class="button secondary" hidden>采用</button><button id="quick-ai-install" type="button" class="button secondary" hidden>获取离线模型</button><button id="quick-ai-copy" type="button" class="text-button" hidden>复制整理提示词</button><button id="quick-ai-dismiss" type="button" class="text-button" hidden>保留原稿</button><button id="quick-ai-undo" type="button" class="text-button" hidden>撤销整理</button><button id="quick-ai-settings" type="button" class="text-button" hidden>模型设置</button></div>
+        </div>
+        <div class="capture-controls">
+          <button id="voice-toggle" class="quiet-button" type="button" hidden><svg aria-hidden="true"><use href="#i-mic"/></svg>按住说话</button>
+          <button id="organize-new" type="button" class="quiet-button" hidden><svg aria-hidden="true"><use href="#i-spark"/></svg>AI 整理</button>
+          <details id="capture-details" class="menu"><summary class="icon-btn" aria-label="补充信息" title="补充信息"><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="menu-list"><button id="add-new-source" type="button" data-add="new-source">添加来源</button><button id="add-new-next" type="button" data-add="new-next">添加下一步</button><button id="add-new-tags" type="button" data-add="new-tags">添加标签</button></div>
+          </details>
+          <button id="capture-submit" class="button primary" type="submit" disabled>保存<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        </div>
+      </form>
+      <section class="records" aria-labelledby="view-title">
+        <div class="list-toolbar"><div class="list-title"><h2 id="view-title">我的灵感</h2><span id="view-count"></span></div>
+          <button id="manage-toggle" class="text-button" type="button" aria-expanded="false" aria-controls="manage-panel">管理</button>
+        </div>
+        <div id="manage-panel" hidden>
+          <div class="list-filters"><label class="search-box"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="搜索灵感" aria-label="搜索灵感"></label><select id="tag-filter" aria-label="按标签筛选"><option value="">全部标签</option></select><label class="select-all"><input id="select-all" type="checkbox">全选</label></div>
+          <div id="selection-bar" class="selection-bar" hidden><span id="selection-count"></span><button type="button" id="export-selected" class="button secondary">导出所选</button><button type="button" id="clear-selected" class="text-button">取消选择</button></div>
+        </div>
+        <ul id="results" class="idea-list"></ul>
+        <p id="list-message" role="status">正在读取灵感…</p><button type="button" id="retry-button" class="button secondary" hidden>重新连接</button>
+      </section>
+    </main>
+  </div>
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <div class="dialog-inner">
+      <div class="dialog-heading"><h2 id="edit-title">编辑灵感</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <form id="edit-form" class="dialog-form">
+        <label class="sr-only" for="edit-idea">想法</label><textarea id="edit-idea" rows="4" maxlength="20000" required></textarea>
+        <div id="edit-extras" hidden>
+          <div class="optional-fields">
+            <label id="edit-source-field" for="edit-source" hidden>来源<textarea id="edit-source" rows="2" maxlength="20000"></textarea></label>
+            <label id="edit-next-field" for="edit-next" hidden>下一步<textarea id="edit-next" rows="2" maxlength="20000"></textarea></label>
+          </div>
+          <div class="extra-buttons"><button id="add-edit-source" type="button" class="text-button" data-add="edit-source">添加来源</button><button id="add-edit-next" type="button" class="text-button" data-add="edit-next">添加下一步</button><button id="open-edit-tools" type="button" class="text-button" aria-expanded="false" aria-controls="edit-tools">其他操作</button></div>
+          <div id="edit-tools" class="edit-tools" hidden><button type="button" data-edit-panel="meta">标签与状态</button><button type="button" data-edit-panel="original">查看原文</button><button type="button" data-edit-panel="notes">推进笔记</button><button type="button" data-edit-panel="ai" hidden>AI 助手</button><button type="button" data-edit-panel="prompt">复制提示词</button><button type="button" id="export-one">导出这条</button><button type="button" id="edit-archive">归档</button></div>
+          <section id="meta-section" class="edit-section field-pair" hidden><label for="edit-tags">标签<input id="edit-tags" placeholder="多个标签用逗号分开"></label><label for="edit-state">状态<select id="edit-state"><option value="parked">停放中</option><option value="active">开始做</option><option value="done">已完成</option></select></label></section>
+          <section id="original-section" class="edit-section" hidden><h3>最初的原文</h3><pre id="edit-original"></pre></section>
+          <section id="notes-section" class="edit-section" hidden><label for="edit-notes">推进笔记<textarea id="edit-notes" maxlength="20000" rows="4"></textarea></label></section>
+          <section id="ai-section" class="edit-section" hidden><div class="ai-controls"><label for="ai-mode">AI 操作<select id="ai-mode"><option value="clean">整理原文</option><option value="card">形成灵感卡</option><option value="questions">帮我追问</option><option value="next">建议下一步</option><option value="critique">帮我挑问题</option></select></label><button id="ai-run" type="button" class="button secondary">生成预览</button></div>
+            <p id="ai-message" role="status"></p><pre id="ai-preview" hidden></pre><button id="ai-apply" type="button" class="button secondary" hidden>采纳到草稿</button>
+          </section>
+          <section id="prompt-section" class="edit-section" hidden><div class="ai-controls"><label for="prompt-mode">提示词<select id="prompt-mode"><option value="next">推进下一步</option><option value="questions">深入追问</option><option value="critique">挑问题</option></select></label><button id="copy-prompt" type="button" class="button secondary">复制提示词</button></div></section>
+        </div>
+        <p id="edit-feedback" class="form-feedback" role="status"></p><p id="edit-error" role="alert"></p>
+        <div class="dialog-actions edit-footer"><button type="button" class="text-button" id="edit-more" aria-expanded="false" aria-controls="edit-extras">更多</button><button type="submit" id="edit-submit" class="button primary">保存</button></div>
+      </form>
+    </div>
+  </dialog>
+  <dialog id="model-dialog" aria-labelledby="model-title"><div class="dialog-inner"><div class="dialog-heading"><h2 id="model-title">本地模型设置</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="field-pair"><label for="settings-provider">服务<select id="settings-provider"><option value="ollama">Ollama</option><option value="lmstudio">LM Studio</option></select></label><label for="settings-model">默认模型<select id="settings-model"></select></label></div>
+    <p id="settings-message" role="status"></p><div class="dialog-actions"><button id="settings-install" type="button" class="text-button" hidden>获取离线模型</button><button id="settings-refresh" type="button" class="text-button">刷新模型列表</button><button type="button" data-close-dialog class="button primary">完成</button></div>
+  </div></dialog>
+  <dialog id="download-model-dialog" aria-labelledby="download-model-title"><div class="dialog-inner">
+    <div class="dialog-heading"><h2 id="download-model-title">离线整理模型</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p id="download-model-status" role="status"></p><progress id="download-model-progress" aria-label="模型下载进度" hidden></progress>
+    <div class="dialog-actions"><button type="button" data-close-dialog class="text-button">关闭</button><button type="button" id="download-model-start" class="button primary" hidden>下载到这台电脑</button></div>
+  </div></dialog>
+  <dialog id="prompt-dialog" aria-labelledby="prompt-title"><div class="dialog-inner">
+    <div class="dialog-heading"><h2 id="prompt-title">复制提示词</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <label for="manual-prompt">浏览器未允许自动复制，请选中文本复制。</label><textarea id="manual-prompt" rows="9" readonly></textarea>
+  </div></dialog>
+  <dialog id="export-dialog" aria-labelledby="export-title"><div class="dialog-inner">
+    <div class="dialog-heading"><h2 id="export-title">导出灵感</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <form id="export-form" class="dialog-form"><p id="export-count"></p><label for="export-format">文件格式<select id="export-format"><option value="md">Markdown (.md)</option><option value="txt">纯文本 (.txt)</option><option value="docx">Word (.docx)</option></select></label><label class="check-label"><input type="checkbox" id="with-original">附上原文</label><button id="download-export" class="button primary" type="submit">导出文件</button><p class="form-error" id="export-error" role="alert"></p></form>
+  </div></dialog>
+  <dialog id="review-dialog" aria-labelledby="review-title"><div class="dialog-inner">
+    <div class="dialog-heading"><h2 id="review-title">回顾旧灵感</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p id="review-position"></p><h3 id="review-idea"></h3><dl id="review-detail"></dl>
+    <div id="review-actions" class="review-actions"><button id="review-start" type="button" class="button primary">开始做</button><button id="review-later" type="button" class="button secondary">以后再看</button><button id="review-archive" type="button" class="button secondary">归档</button></div>
+    <p class="form-error" id="review-error" role="alert"></p>
+  </div></dialog>
+  <dialog id="connect-dialog" aria-labelledby="connect-title">
+    <div class="dialog-inner">
+      <div class="dialog-heading"><h2 id="connect-title">连接手机</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <p id="connect-message">手机和电脑连入同一个可信 Wi-Fi 后，在手机浏览器打开此链接。</p>
+      <div id="pair-controls">
+        <canvas id="pair-qr" hidden aria-label="用手机扫描连接二维码"></canvas>
+        <input type="text" id="pair-url" aria-label="手机配对链接" readonly>
+        <div class="dialog-actions"><button class="button primary" type="button" id="copy-url"><svg aria-hidden="true"><use href="#i-copy"/></svg>复制链接</button></div>
+      </div>
+    </div>
+  </dialog>
+  <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
