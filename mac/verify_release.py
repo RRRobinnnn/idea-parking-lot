@@ -54,8 +54,10 @@ def main():
         finally:
             run(["hdiutil", "detach", mount], stdout=subprocess.DEVNULL)
         resources = app / "Contents/Resources"
-        for path in ("server.py","local_models.py","managed_model.py","web_transcribe.py","cloud/schema.sql","cloud/migrations/0001_trash.sql",
-                     "public/icon.svg","public/index.html","public/style.css","public/app.js","public/features.js"):
+        for path in ("server.py","local_models.py","api_providers.py","managed_model.py","web_transcribe.py","cloud/schema.sql","cloud/migrations/0001_trash.sql",
+                     "public/icon.svg","public/index.html","public/style.css","public/app.js","public/features.js",
+                     "public/controls.css","public/controls.js","public/garage.css","public/garage.js",
+                     "public/connections.js","public/compact.webp","public/coupe.webp","public/deck.webp","public/fleet.webp"):
             assert (resources / path).read_bytes() == (ROOT / path).read_bytes(), path
         assert (resources / "Parking.icns").read_bytes() == (ROOT / "mac/Parking.icns").read_bytes()
         assert not list(resources.rglob("*.sqlite3"))

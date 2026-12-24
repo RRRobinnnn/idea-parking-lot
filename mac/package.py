@@ -68,12 +68,19 @@ def refresh_icon(png, scratch):
 
 def offline_html(public):
     html = (public / "index.html").read_text(encoding="utf-8")
+    def embed_image(match):
+        data = (public / match.group(1)).read_bytes()
+        return 'url("data:image/webp;base64,' + base64.b64encode(data).decode("ascii") + '")'
+
     def inline(match):
         attribute, name = match.groups()
         if name.endswith(".webmanifest"):
             return attribute + '="data:application/manifest+json;base64,e30="'
         data = (public / name).read_bytes()
-        mime = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}.get(name.rsplit(".", 1)[-1], mimetypes.guess_type(name)[0])
+        # A CSS data URL has no file directory to resolve the parking deck and cars against.
+        if name.endswith(".css"):
+            data = re.sub(r'url\("\./([\w.-]+\.webp)"\)', embed_image, data.decode("utf-8")).encode("utf-8")
+        mime = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml", "webp": "image/webp"}.get(name.rsplit(".", 1)[-1], mimetypes.guess_type(name)[0])
         return f'{attribute}="data:{mime};base64,{base64.b64encode(data).decode()}"'
     html = re.sub(r'(src|href)="(?:\./|/)([\w.-]+)"', inline, html)
     # Word is normally lazy-loaded. Bundle it in the fallback document so exports work offline.
@@ -100,7 +107,7 @@ def main():
                 raise SystemExit("PARKING_SITE_URL 需要填写 HTTPS 站点首页。")
             info["ParkingSiteURL"] = url
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-        for name in ["server.py", "local_models.py", "managed_model.py", "web_transcribe.py", "cloud/schema.sql", "cloud/migrations/0001_trash.sql"]:
+        for name in ["server.py", "local_models.py", "api_providers.py", "managed_model.py", "web_transcribe.py", "cloud/schema.sql", "cloud/migrations/0001_trash.sql"]:
             (resources / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, resources / name)
         shutil.copytree(ROOT / "public", resources / "public", ignore=shutil.ignore_patterns(".*", "__pycache__", "*.map"))

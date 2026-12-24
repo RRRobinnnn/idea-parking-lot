@@ -1,6 +1,6 @@
 "use strict";
-const shell = "parking-shell-v5.2";
-const assets = ["/", "/index.html", "/app.js", "/style.css", "/qr.js", "/icon.svg", "/features.js", "/docx.js", "/manifest.webmanifest"];
+const shell = "parking-shell-v6.0";
+const assets = ["/", "/index.html", "/app.js", "/style.css", "/garage.css", "/garage.js", "/controls.js", "/controls.css", "/connections.js", "/coupe.webp", "/deck.webp", "/compact.webp", "/fleet.webp", "/qr.js", "/icon.svg", "/features.js", "/docx.js", "/manifest.webmanifest"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(shell).then((cache) => cache.addAll(assets)).then(() => self.skipWaiting()));
 });
@@ -15,7 +15,8 @@ self.addEventListener("fetch", (event) => {
   // Cache only the public app shell. Account data stays out of shared HTTP caches.
   event.respondWith(caches.open(shell).then(async (cache) => {
     if (request.mode === "navigate") {
-      return (await cache.match("/")) || fetch(request);
+      try { return await fetch(request); }
+      catch { return cache.match("/"); }
     }
     return (await cache.match(url.pathname)) || fetch(request);
   }));

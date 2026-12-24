@@ -3,17 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f5f0">
+  <meta name="theme-color" content="#faf9f6">
   <title>灵感停车场 · Idea Parking Lot</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link id="app-manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./garage.css">
+  <link rel="stylesheet" href="./controls.css">
   <script src="./qr.js" defer></script>
   <script src="./features.js" defer></script>
+  <script src="./connections.js" defer></script>
+  <script src="./garage.js" defer></script>
   <script src="./app.js" defer></script>
+  <script src="./controls.js" defer></script>
 </head>
 <body>
   <svg class="symbols" width="0" height="0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.8 14a9 9 0 0 1-10.9-11A9.1 9.1 0 1 0 20.8 14z"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M12 18v3m-4 0h8"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><path d="M8.6 10.4l6.8-4M8.6 13.6l6.8 4"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/></symbol>
+    <symbol id="i-join" viewBox="0 0 24 24"><path d="M10 13.5a4.2 4.2 0 0 0 6.3.4l3.5-3.5a4.4 4.4 0 1 0-6.2-6.2l-2 2M14 10.5a4.2 4.2 0 0 0-6.3-.4l-3.5 3.5a4.4 4.4 0 1 0 6.2 6.2l2-2"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.6M3 12h.6M3 19h.6"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m7.5 12 3 3 6.5-6.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h13M3 12h9M3 18h5m10-8v11m-4-4 4 4 4-4"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M20 4v10a2 2 0 0 1-2 2H4m5-5-5 5 5 5"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 4a1 1 0 0 1 1-1h8l9 9-9 9-9-9Z"/><circle cx="8" cy="8" r="1"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M9.4 3.5 10 2h4l.6 1.5a2.3 2.3 0 0 0 2.7 1.6l1.6-.3 2 3.4-1 1.2a2.4 2.4 0 0 0 0 3.2l1 1.2-2 3.4-1.6-.3a2.3 2.3 0 0 0-2.7 1.6L14 20h-4l-.6-1.5a2.3 2.3 0 0 0-2.7-1.6l-1.6.3-2-3.4 1-1.2a2.4 2.4 0 0 0 0-3.2l-1-1.2 2-3.4 1.6.3a2.3 2.3 0 0 0 2.7-1.6Z" transform="translate(0 1)"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="m10 3 1.9 5.8L18 11l-6.1 2.2L10 19l-2-5.8L2 11l6-2.2zM19 2v4m-2-2h4"/></symbol>
     <symbol id="i-lot" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8m-8 5h5"/></symbol>
@@ -44,6 +64,7 @@
   </main>
   <main id="auth-screen" class="auth-screen" hidden>
     <section class="auth-card" aria-labelledby="auth-title">
+      <div class="art auth-art" aria-hidden="true"><strong>Idea<br>Parking<br>Lot.</strong><img src="./coupe.webp" alt=""><div class="folio"><span>IDEA PARKING LOT</span><i class="barcode"></i></div></div>
       <div class="brand"><img src="./icon.svg" width="29" height="29" alt=""><strong class="brand-name" lang="en">Idea Parking Lot</strong></div>
       <h1 id="auth-title">登录工作区</h1>
       <p id="auth-hint">登录后查看和保存你的灵感。</p>
@@ -57,24 +78,38 @@
     </section>
   </main>
   <div id="app-screen" class="app-shell" hidden>
-    <header class="topbar">
-      <div class="brand"><img src="./icon.svg" width="29" height="29" alt=""><h1 class="brand-name" lang="en">Idea Parking Lot</h1></div>
-      <div class="top-actions">
-        <span class="connection"><span class="connection-dot"></span><span id="connection-label">连接中</span></span>
-        <details id="workspace-menu" class="menu"><summary class="icon-btn" aria-label="工作区菜单" title="工作区菜单"><svg aria-hidden="true"><use href="#i-more"/></svg></summary>
-          <div class="menu-list workspace-options"><span id="account-email"></span>
-            <button id="review-button" type="button">回顾旧灵感</button>
-            <button id="model-settings" type="button" hidden>本地模型设置</button>
-            <button id="connect-button" type="button">连接手机</button>
-            <button id="logout" type="button">退出账号</button>
-          </div>
-        </details>
+    <aside id="pit" class="pit" aria-label="灵感停车场">
+      <header class="pit-top">
+        <div class="brand"><img src="./icon.svg" width="33" height="33" alt=""><strong class="brand-name" lang="en">Idea Parking Lot</strong></div>
+        <button id="collapse-deck" type="button" class="text-button" aria-expanded="true" aria-controls="deck"><svg aria-hidden="true"><use href="#i-panel"/></svg><span>收起车库</span></button>
+        <button id="switch-theme" class="icon-btn" type="button" title="切换深浅外观" aria-label="切换深浅外观"><svg aria-hidden="true"><use href="#i-sun"/></svg></button>
+      </header>
+      <div id="deck" class="deck">
+        <div class="deck-floor">
+          <div class="pavement"></div>
+          <svg id="wire" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" hidden>
+            <path class="road-link" d="M22 28 C66 28 34 72 78 72"/>
+            <path class="compact-link" d="M25 45 C48 22 52 67 75 45"/>
+          </svg>
+          <span id="thread-word" hidden></span>
+          <div class="bays" id="bays" role="group" aria-label="车位，选择车辆查看对应灵感"></div>
+          <div id="vacancy" hidden><img src="./coupe.webp" alt=""><span>写下第一条灵感</span></div>
+          <div id="bay-hint" hidden></div>
+        </div>
+        <div class="lot-bar">
+          <button type="button" class="icon-btn" id="previous-lot" aria-label="上一个停车区"><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          <button id="zone" type="button" aria-live="polite" title="定位到这一区的记录"></button>
+          <button type="button" class="icon-btn" id="next-lot" aria-label="下一个停车区"><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        </div>
       </div>
-    </header>
-    <main class="workspace">
+      <div class="meter">
       <form id="capture-form" class="capture">
-        <label class="capture-label" for="new-idea"><svg aria-hidden="true"><use href="#i-edit"/></svg>速记</label>
-        <textarea id="new-idea" name="idea" maxlength="20000" rows="2" required aria-label="写下想法" placeholder="刚刚想到了什么？"></textarea>
+        <header class="ticket-top">
+          <span class="ticket-name" lang="en">PARKING TICKET</span>
+          <span class="ticket-date" id="today"></span>
+          <span class="barcode" aria-hidden="true"></span>
+        </header>
+        <textarea id="new-idea" name="idea" maxlength="20000" rows="2" required aria-label="写下想法" placeholder="想到什么了？"></textarea>
         <div class="optional-fields">
           <label id="new-source-field" for="new-source" hidden>来源<textarea id="new-source" maxlength="20000" rows="2" placeholder="什么触发了这个想法？"></textarea></label>
           <label id="new-next-field" for="new-next" hidden>下一步<textarea id="new-next" maxlength="20000" rows="2" placeholder="接下来想做什么？"></textarea></label>
@@ -86,45 +121,103 @@
           <div class="preview-actions"><button id="quick-ai-apply" type="button" class="button secondary" hidden>采用</button><button id="quick-ai-install" type="button" class="button secondary" hidden>获取离线模型</button><button id="quick-ai-copy" type="button" class="text-button" hidden>复制整理提示词</button><button id="quick-ai-dismiss" type="button" class="text-button" hidden>保留原稿</button><button id="quick-ai-undo" type="button" class="text-button" hidden>撤销整理</button><button id="quick-ai-settings" type="button" class="text-button" hidden>模型设置</button></div>
         </div>
         <div class="capture-controls">
-          <button id="voice-toggle" class="quiet-button" type="button" hidden><svg aria-hidden="true"><use href="#i-mic"/></svg>按住说话</button>
+          <button id="voice-toggle" class="quiet-button" type="button" aria-label="按住说话" title="按住说话" hidden><svg aria-hidden="true"><use href="#i-mic"/></svg><span>按住说话</span></button>
           <button id="organize-new" type="button" class="quiet-button" hidden><svg aria-hidden="true"><use href="#i-spark"/></svg>AI 整理</button>
+          <button id="quick-provider" type="button" class="quiet-button" aria-haspopup="dialog" hidden>接入 API</button>
           <details id="capture-details" class="menu"><summary class="icon-btn" aria-label="补充信息" title="补充信息"><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="menu-list"><button id="add-new-source" type="button" data-add="new-source">添加来源</button><button id="add-new-next" type="button" data-add="new-next">添加下一步</button><button id="add-new-tags" type="button" data-add="new-tags">添加标签</button></div>
           </details>
-          <button id="capture-submit" class="button primary" type="submit" disabled><span id="capture-save-label">保存</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          <button id="capture-submit" class="button save" type="submit" disabled><span id="capture-save-label">保存</span><kbd id="save-key" aria-hidden="true">⌘ ↵</kbd></button>
         </div>
+        <button id="draft-match" type="button" hidden><svg aria-hidden="true"><use href="#i-join"/></svg><span id="match-text"></span><span class="match-go">连起来<svg aria-hidden="true"><use href="#i-arrow"/></svg></span></button>
       </form>
+      </div>
+    </aside>
+    <main id="workspace" class="workspace">
+      <header id="sidebar" class="top-strip">
+        <nav class="section-tabs" aria-label="灵感分类">
+          <button id="tab-active" type="button" aria-pressed="true">全部<span id="count-active"></span></button>
+          <button id="tab-pinned" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-star"/></svg>星标<span id="count-pinned"></span></button>
+          <button id="tab-links" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-branch"/></svg>连线</button>
+          <button id="review-button" type="button"><svg aria-hidden="true"><use href="#i-review"/></svg>回顾</button>
+          <button id="tab-archived" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-archive"/></svg>已归档<span id="count-archived"></span></button>
+          <button id="tab-trash" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-trash"/></svg>回收站<span id="count-trash"></span></button>
+        </nav>
+      <details id="workspace-menu" class="menu account">
+        <summary aria-label="工作区设置" title="工作区设置">
+          <span id="avatar" aria-hidden="true"></span>
+          <span class="profile"><strong id="profile-name"></strong><span class="connection"><span class="connection-dot"></span><span id="connection-label">连接中</span></span></span>
+          <svg aria-hidden="true"><use href="#i-gear"/></svg>
+        </summary>
+        <div class="menu-list workspace-options"><span id="account-email"></span>
+          <div class="themes" role="group" aria-label="外观">
+            <button data-theme-choice="light" type="button"><svg aria-hidden="true"><use href="#i-sun"/></svg>浅色</button>
+            <button data-theme-choice="dark" type="button"><svg aria-hidden="true"><use href="#i-moon"/></svg>深色</button>
+            <button data-theme-choice="system" type="button"><svg aria-hidden="true"><use href="#i-monitor"/></svg>系统</button>
+          </div>
+          <button id="model-settings" type="button" hidden><svg aria-hidden="true"><use href="#i-spark"/></svg>AI 设置</button>
+          <button id="connect-button" type="button"><svg aria-hidden="true"><use href="#i-phone"/></svg>连接手机</button>
+          <button id="logout" type="button">退出账号</button>
+        </div>
+      </details>
+      </header>
+      <div class="paper">
+        <div class="library-bar">
+          <h1 id="view-title">我的灵感</h1>
+          <label class="search-box"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" autocomplete="off" placeholder="搜索灵感" aria-label="搜索灵感"><kbd id="search-key">⌘ K</kbd></label>
+        </div>
+        <div id="tag-group">
+          <nav id="tag-list" class="tags-nav" aria-label="标签"></nav>
+        </div>
+        <div id="query-bar" hidden><label><svg aria-hidden="true"><use href="#i-search"/></svg><input id="wide-search" type="search" autocomplete="off" aria-label="修改搜索内容" placeholder="搜索灵感"></label><button id="reset-search" class="text-button" type="button">取消</button></div>
       <section class="records" aria-labelledby="view-title">
-        <div class="list-title sr-only"><h2 id="view-title">我的灵感</h2><span id="view-count"></span></div>
         <div class="list-toolbar">
-          <nav class="view-switch" aria-label="灵感分类">
-            <button id="tab-active" type="button" aria-pressed="true">我的灵感<span id="count-active">0</span></button>
-            <button id="tab-archived" type="button" aria-pressed="false">已归档<span id="count-archived">0</span></button>
-            <button id="tab-trash" type="button" aria-pressed="false">回收站<span id="count-trash">0</span></button>
-          </nav>
-          <button id="manage-toggle" class="text-button" type="button" aria-expanded="false" aria-controls="manage-panel"><svg aria-hidden="true"><use href="#i-search"/></svg>管理</button>
+          <div class="toolbar-title">
+            <label class="sort-label"><span id="sort-title">最近记录</span><svg aria-hidden="true"><use href="#i-chevron"/></svg><select id="sort" aria-label="排列顺序"><option value="new">最近记录</option><option value="old">最早记录</option><option value="updated">最近修改</option></select></label>
+            <span id="view-count"></span>
+          </div>
+          <button id="mobile-search" type="button" aria-label="搜索灵感" class="icon-btn"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
+          <button id="manage-toggle" class="text-button" type="button" aria-expanded="false" aria-controls="manage-panel"><svg aria-hidden="true"><use href="#i-select"/></svg><span>多选</span></button>
+          <div class="layouts" role="group" aria-label="显示方式">
+            <button class="icon-btn" type="button" id="layout-list" aria-label="列表视图" title="列表视图" aria-pressed="true"><svg aria-hidden="true"><use href="#i-list"/></svg></button>
+            <button class="icon-btn" type="button" id="layout-grid" aria-label="卡片视图" title="卡片视图" aria-pressed="false"><svg aria-hidden="true"><use href="#i-cards"/></svg></button>
+          </div>
         </div>
         <div id="manage-panel" hidden>
-          <div class="list-filters"><label class="search-box"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="搜索灵感" aria-label="搜索灵感"></label><select id="tag-filter" aria-label="按标签筛选"><option value="">全部标签</option></select><label class="select-all"><input id="select-all" type="checkbox">全选</label></div>
+          <label class="select-all"><input id="select-all" type="checkbox">全选</label>
+          <select id="tag-filter" aria-label="按标签筛选"><option value="">全部标签</option></select>
           <div id="selection-bar" class="selection-bar" hidden><span id="selection-count"></span><button type="button" id="outline-selected" class="button secondary" hidden>生成提纲</button><button type="button" id="export-selected" class="button secondary">导出所选</button><button type="button" id="clear-selected" class="text-button">取消选择</button></div>
         </div>
         <ul id="results" class="idea-list"></ul>
-        <p id="list-message" role="status">正在读取灵感…</p><button type="button" id="retry-button" class="button secondary" hidden>重新连接</button>
+        <p id="list-message" role="status">正在读取灵感…</p>
       </section>
+      <section id="connections" hidden aria-labelledby="view-title"></section>
+      <button type="button" id="retry-button" class="button secondary" hidden>重新连接</button>
+      <button type="button" id="quick-write" class="icon-btn" title="写一条灵感" aria-label="写一条灵感" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg></button>
+      </div>
     </main>
   </div>
   <dialog id="edit-dialog" aria-labelledby="edit-title">
     <div class="dialog-inner">
-      <div class="dialog-heading"><h2 id="edit-title">编辑灵感</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-edit"/></svg><h2 id="edit-title">编辑灵感</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <form id="edit-form" class="dialog-form">
+        <div class="ticket-stamp"><span id="edit-bay"></span><div id="edit-stamp"></div><div class="edit-car" aria-hidden="true"><span id="edit-vehicle"></span></div></div>
         <label class="sr-only" for="edit-idea">想法</label><textarea id="edit-idea" rows="4" maxlength="20000" required></textarea>
+        <div class="edit-bar">
+          <button type="button" id="edit-more" class="text-button" aria-expanded="false" aria-controls="edit-extras"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>补充信息</span></button>
+          <button type="button" data-edit-panel="ai" class="text-button" hidden><svg aria-hidden="true"><use href="#i-spark"/></svg>AI 助手</button>
+          <button type="button" id="export-one" class="text-button"><svg aria-hidden="true"><use href="#i-save"/></svg>导出</button>
+          <button id="open-edit-tools" type="button" class="icon-btn" aria-label="其他操作" title="其他操作" aria-expanded="false" aria-controls="edit-tools"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+        </div>
+        <div id="edit-tools" class="edit-tools" hidden><button type="button" data-edit-panel="meta">标签与状态</button><button type="button" data-edit-panel="original">查看原文</button><button type="button" data-edit-panel="notes">推进笔记</button><button type="button" data-edit-panel="prompt">复制提示词</button></div>
         <div id="edit-extras" hidden>
           <div class="optional-fields">
             <label id="edit-source-field" for="edit-source" hidden>来源<textarea id="edit-source" rows="2" maxlength="20000"></textarea></label>
             <label id="edit-next-field" for="edit-next" hidden>下一步<textarea id="edit-next" rows="2" maxlength="20000"></textarea></label>
           </div>
-          <div class="extra-buttons"><button id="add-edit-source" type="button" class="text-button" data-add="edit-source">添加来源</button><button id="add-edit-next" type="button" class="text-button" data-add="edit-next">添加下一步</button><button id="open-edit-tools" type="button" class="text-button" aria-expanded="false" aria-controls="edit-tools">其他操作</button></div>
-          <div id="edit-tools" class="edit-tools" hidden><button type="button" data-edit-panel="meta">标签与状态</button><button type="button" data-edit-panel="original">查看原文</button><button type="button" data-edit-panel="notes">推进笔记</button><button type="button" data-edit-panel="ai" hidden>AI 助手</button><button type="button" data-edit-panel="prompt">复制提示词</button><button type="button" id="export-one">导出这条</button><button type="button" id="edit-archive">归档</button></div>
+          <div class="extra-buttons"><button id="add-edit-source" type="button" class="text-button" data-add="edit-source">＋ 来源</button><button id="add-edit-next" type="button" class="text-button" data-add="edit-next">＋ 下一步</button></div>
+        </div>
+        <div id="edit-panels">
           <section id="meta-section" class="edit-section field-pair" hidden><label for="edit-tags">标签<input id="edit-tags" placeholder="多个标签用逗号分开"></label><label for="edit-state">状态<select id="edit-state"><option value="parked">停放中</option><option value="active">开始做</option><option value="done">已完成</option></select></label></section>
           <section id="original-section" class="edit-section" hidden><h3>最初的原文</h3><pre id="edit-original"></pre></section>
           <section id="notes-section" class="edit-section" hidden><label for="edit-notes">推进笔记<textarea id="edit-notes" maxlength="20000" rows="4"></textarea></label></section>
@@ -134,42 +227,66 @@
           <section id="prompt-section" class="edit-section" hidden><div class="ai-controls"><label for="prompt-mode">提示词<select id="prompt-mode"><option value="next">推进下一步</option><option value="questions">深入追问</option><option value="critique">挑问题</option></select></label><button id="copy-prompt" type="button" class="button secondary">复制提示词</button></div></section>
         </div>
         <p id="edit-feedback" class="form-feedback" role="status"></p><p id="edit-error" role="alert"></p>
-        <div class="dialog-actions edit-footer"><button type="button" class="text-button" id="edit-more" aria-expanded="false" aria-controls="edit-extras">更多</button><button type="submit" id="edit-submit" class="button primary">保存</button></div>
+        <div class="dialog-actions edit-footer"><button type="button" class="text-button" id="edit-archive">归档</button><button type="submit" id="edit-submit" class="button save">保存</button></div>
       </form>
     </div>
   </dialog>
-  <dialog id="model-dialog" aria-labelledby="model-title"><div class="dialog-inner"><div class="dialog-heading"><h2 id="model-title">本地模型设置</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
-    <div class="field-pair"><label for="settings-provider">服务<select id="settings-provider"><option value="ollama">Ollama</option><option value="lmstudio">LM Studio</option></select></label><label for="settings-model">默认模型<select id="settings-model"></select></label></div>
-    <p id="settings-message" role="status"></p><div class="dialog-actions"><button id="settings-install" type="button" class="text-button" hidden>获取离线模型</button><button id="settings-refresh" type="button" class="text-button">刷新模型列表</button><button type="button" data-close-dialog class="button primary">完成</button></div>
+  <dialog id="model-dialog" aria-labelledby="model-title"><div class="dialog-inner"><div class="dialog-heading"><svg aria-hidden="true"><use href="#i-spark"/></svg><h2 id="model-title">AI 设置</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="field-pair"><label for="settings-provider">服务<select id="settings-provider">
+      <optgroup id="api-options" label="API" hidden><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option></optgroup>
+      <optgroup label="本机"><option value="ollama" selected>Ollama</option><option value="lmstudio">LM Studio</option><option value="builtin" hidden>内置离线模型</option></optgroup>
+    </select></label><label for="settings-model">默认模型<select id="settings-model"></select></label></div>
+    <div id="api-controls" class="api-controls" hidden>
+      <label for="api-key" id="api-key-label">API Key</label>
+      <div class="api-entry">
+        <input type="password" id="api-key" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="1024" placeholder="粘贴 API Key">
+        <button id="api-connect" type="button" class="button secondary">验证并连接</button>
+      </div>
+      <p>验证只读取模型列表。密钥保存在本机内存，退出账号或重启服务后清除。</p>
+      <button id="api-disconnect" type="button" class="text-button" hidden>断开并清除密钥</button>
+    </div>
+    <p id="settings-message" role="status"></p><div class="dialog-actions"><button id="settings-install" type="button" class="text-button" hidden>获取离线模型</button><button id="settings-refresh" type="button" class="text-button">刷新模型列表</button><button type="button" id="settings-finish" class="button primary">完成</button></div>
+  </div></dialog>
+  <dialog id="cloud-confirm" aria-labelledby="cloud-title"><div class="dialog-inner">
+    <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-arrow"/></svg><h2 id="cloud-title">确认发送</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p id="cloud-model"></p>
+    <pre id="cloud-text"></pre>
+    <p>本次仅发送上方内容和整理指令。服务商可能按用量收费。</p>
+    <div class="dialog-actions"><button type="button" data-close-dialog class="text-button">取消</button><button type="button" class="button primary" id="cloud-send">确认发送</button></div>
   </div></dialog>
   <dialog id="download-model-dialog" aria-labelledby="download-model-title"><div class="dialog-inner">
-    <div class="dialog-heading"><h2 id="download-model-title">离线整理模型</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-lot"/></svg><h2 id="download-model-title">离线整理模型</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p id="download-model-status" role="status"></p><progress id="download-model-progress" aria-label="模型下载进度" hidden></progress>
     <div class="dialog-actions"><button type="button" data-close-dialog class="text-button">关闭</button><button type="button" id="download-model-start" class="button primary" hidden>下载到这台电脑</button></div>
   </div></dialog>
   <dialog id="prompt-dialog" aria-labelledby="prompt-title"><div class="dialog-inner">
-    <div class="dialog-heading"><h2 id="prompt-title">复制提示词</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-copy"/></svg><h2 id="prompt-title">复制提示词</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <label for="manual-prompt">浏览器未允许自动复制，请选中文本复制。</label><textarea id="manual-prompt" rows="9" readonly></textarea>
   </div></dialog>
+  <dialog id="link-dialog" aria-labelledby="link-title"><div class="dialog-inner">
+    <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-join"/></svg><h2 id="link-title">灵感连线</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div id="link-content"></div>
+  </div></dialog>
   <dialog id="outline-dialog" aria-labelledby="outline-title"><div class="dialog-inner">
-    <div class="dialog-heading"><h2 id="outline-title">灵感提纲</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-bulb"/></svg><h2 id="outline-title">灵感提纲</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div id="outline-modes" hidden><button type="button" id="outline-sources" aria-pressed="true">原文提纲</button><button type="button" id="outline-ai" aria-pressed="false"><svg aria-hidden="true"><use href="#i-spark"/></svg>AI 提纲</button></div>
     <p id="outline-message" role="status"></p>
     <textarea id="outline-text" rows="12" aria-label="编辑 Markdown 提纲" hidden></textarea>
     <div class="dialog-actions"><button id="outline-settings" type="button" class="text-button" hidden>模型设置</button><button id="outline-copy" type="button" class="text-button" hidden>复制提示词</button><button id="outline-retry" type="button" class="button secondary" hidden>重试</button><button id="outline-download" type="button" class="button primary" hidden>导出 Markdown</button></div>
   </div></dialog>
   <dialog id="export-dialog" aria-labelledby="export-title"><div class="dialog-inner">
-    <div class="dialog-heading"><h2 id="export-title">导出灵感</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-save"/></svg><h2 id="export-title">导出灵感</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <form id="export-form" class="dialog-form"><p id="export-count"></p><label for="export-format">文件格式<select id="export-format"><option value="md">Markdown (.md)</option><option value="txt">纯文本 (.txt)</option><option value="docx">Word (.docx)</option></select></label><label class="check-label"><input type="checkbox" id="with-original">附上原文</label><button id="download-export" class="button primary" type="submit">导出文件</button><p class="form-error" id="export-error" role="alert"></p></form>
   </div></dialog>
   <dialog id="review-dialog" aria-labelledby="review-title"><div class="dialog-inner">
-    <div class="dialog-heading"><h2 id="review-title">回顾旧灵感</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-review"/></svg><h2 id="review-title">回顾旧灵感</h2><button type="button" class="icon-btn" data-close-dialog aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p id="review-position"></p><h3 id="review-idea"></h3><dl id="review-detail"></dl>
     <div id="review-actions" class="review-actions"><button id="review-start" type="button" class="button primary">开始做</button><button id="review-later" type="button" class="button secondary">以后再看</button><button id="review-archive" type="button" class="button secondary">归档</button></div>
     <p class="form-error" id="review-error" role="alert"></p>
   </div></dialog>
   <dialog id="connect-dialog" aria-labelledby="connect-title">
     <div class="dialog-inner">
-      <div class="dialog-heading"><h2 id="connect-title">连接手机</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <div class="dialog-heading"><svg aria-hidden="true"><use href="#i-phone"/></svg><h2 id="connect-title">连接手机</h2><button type="button" class="icon-btn" aria-label="关闭" data-close-dialog><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <p id="connect-message">手机和电脑连入同一个可信 Wi-Fi 后，在手机浏览器打开此链接。</p>
       <div id="pair-controls">
         <canvas id="pair-qr" hidden aria-label="用手机扫描连接二维码"></canvas>

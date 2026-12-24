@@ -18,8 +18,9 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PUBLIC = ('app.js', 'docx.js', 'docx-LICENSE.txt', 'features.js', 'icon.svg', 'index.html',
+          'garage.css', 'garage.js', 'connections.js', 'compact.webp', 'coupe.webp', 'deck.webp', 'fleet.webp',
           'manifest.webmanifest', 'notebook-tools.js', 'notebook.css', 'notebook.js', 'qr.js',
-          'QR-LICENSE.txt', 'style.css', 'sw.js')
+          'QR-LICENSE.txt', 'style.css', 'controls.css', 'controls.js', 'sw.js')
 
 
 def digest(path):
@@ -93,7 +94,7 @@ def stage_app(stage_dir):
     aliases = {'notebook.js':'app.js', 'notebook.css':'style.css', 'notebook-tools.js':'features.js'}
     for name in PUBLIC:
         shutil.copyfile(ROOT/'public'/aliases.get(name, name), public/name)
-    for name in ('server.py', 'local_models.py', 'web_transcribe.py', 'managed_model.py'):
+    for name in ('server.py', 'local_models.py', 'api_providers.py', 'web_transcribe.py', 'managed_model.py'):
         shutil.copyfile(ROOT/name, service/name)
     (service/'cloud/migrations').mkdir(parents=True)
     shutil.copyfile(ROOT/'cloud/schema.sql', service/'cloud/schema.sql')

@@ -25,6 +25,8 @@ import time
 from urllib.parse import urlsplit
 import webbrowser
 
+from api_providers import CloudConnections, ENDPOINTS
+
 
 ROOT = Path(__file__).resolve().parent
 PUBLIC = ROOT / "public"
@@ -342,6 +344,8 @@ class Handler(BaseHTTPRequestHandler):
         token = secrets.token_urlsafe(32)
         db.execute("INSERT INTO sessions VALUES (?,?,?)", (digest(token), user["id"], now + SESSION_SECONDS))
         db.commit()
+        if old_token:
+            self.server.cloud.forget(digest(old_token))
         self.respond(201 if action == "register" else 200, session_body(user), cookie=token)
 
     def handle_api(self, path):
@@ -365,14 +369,16 @@ class Handler(BaseHTTPRequestHandler):
             names = ("localhost", "127.0.0.1", "[::1]")
             port = self.server.server_port
             hosts = {f"{name}:{port}" for name in names} | (set(names) if port == 80 else set())
-            if (self.command != "POST" or local_action not in ("models", "run", "transcribe", "managed-status", "managed-install") or self.server.origin
+            actions = ("models", "run", "transcribe", "managed-status", "managed-install",
+                       "cloud-status", "cloud-connect", "cloud-disconnect")
+            if (self.command != "POST" or local_action not in actions or self.server.origin
                     or host not in hosts or not ipaddress.ip_address(self.client_address[0]).is_loopback):
                 raise Problem(404, "找不到此操作。")
             if self.headers.get("Origin") != origin:
                 raise Problem(403, "请从本机网页操作。")
         token = self.cookie_token()
         with closing(open_db(self.server.db_path)) as db, db:
-            user = db.execute("""SELECT users.id,email,accountKey FROM sessions JOIN users ON users.id=sessions.userId
+            user = db.execute("""SELECT users.id,email,accountKey,expires FROM sessions JOIN users ON users.id=sessions.userId
                               WHERE tokenHash=? AND expires>?""", (digest(token), int(time.time()))).fetchone() if token else None
             expected = self.headers.get("X-Parking-User")
             expected_key = self.headers.get("X-Parking-Account")
@@ -384,10 +390,18 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem(401, "请先登录。")
                 if expected is None or expected_key is None:
                     raise Problem(403, "请重新确认当前账号。")
-                data = self.read_json(6 * 1024 * 1024 if local_action == "transcribe" else 1_000_000)
+                limit = 4096 if local_action.startswith("cloud-") else 1_000_000
+                data = self.read_json(6 * 1024 * 1024 if local_action == "transcribe" else limit)
                 try:
                     import local_models
-                    if local_action.startswith("managed-") or (isinstance(data, dict) and data.get("provider") == "builtin"):
+                    provider = data.get("provider")
+                    if local_action.startswith("cloud-") or (local_action == "run" and isinstance(provider, str) and provider in ENDPOINTS):
+                        session = digest(token)
+                        result = self.server.cloud.handle(local_action, data, session, user["expires"])
+                        if not db.execute("SELECT 1 FROM sessions WHERE tokenHash=? AND expires>?", (session, int(time.time()))).fetchone():
+                            self.server.cloud.forget(session)
+                            raise Problem(403, "登录状态已改变，请重新登录。")
+                    elif local_action.startswith("managed-") or provider == "builtin":
                         result = local_models.handle(local_action, data, self.server.managed_model)
                     else:
                         result = local_models.handle(local_action, data)
@@ -414,6 +428,7 @@ class Handler(BaseHTTPRequestHandler):
                 if token:
                     db.execute("DELETE FROM sessions WHERE tokenHash=?", (digest(token),))
                     db.commit()
+                    self.server.cloud.forget(digest(token))
                 return self.respond(200, session_body(None), cookie="")
             if not user:
                 raise Problem(401, "请先登录。")
@@ -459,6 +474,14 @@ def make_server(host, port, data_dir, public_origin=None):
         public_origin = "https://" + parsed.netloc.lower()
     class Server(ThreadingHTTPServer):
         address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        next_cleanup = 0
+
+        def service_actions(self):
+            super().service_actions()
+            if time.monotonic() >= self.next_cleanup:
+                self.cloud.forget()
+                self.next_cleanup = time.monotonic() + 60
+
         if os.name == "nt":
             allow_reuse_address = False
 
@@ -469,6 +492,7 @@ def make_server(host, port, data_dir, public_origin=None):
     server = Server((host, port), Handler)
     try:
         from managed_model import ManagedModel
+        server.cloud = CloudConnections()
         server.managed_model = ManagedModel(data_dir)
         server.db_path = initialize(data_dir)
         server.origin = public_origin

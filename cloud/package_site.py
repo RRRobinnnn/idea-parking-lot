@@ -1,5 +1,6 @@
 """Prepare the public site from named source files. Run from any working directory."""
 
+import base64
 import json
 import mimetypes
 from pathlib import Path
@@ -9,7 +10,8 @@ import sqlite3
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "build" / "site"
-PUBLIC_FILES = ("index.html", "style.css", "app.js", "features.js", "docx.js", "docx-LICENSE.txt",
+PUBLIC_FILES = ("index.html", "style.css", "app.js", "controls.css", "controls.js", "features.js", "docx.js", "docx-LICENSE.txt",
+                "garage.css", "garage.js", "connections.js", "compact.webp", "coupe.webp", "deck.webp", "fleet.webp",
                 "icon.svg", "qr.js", "QR-LICENSE.txt", "manifest.webmanifest", "sw.js",
                 "notebook.js", "notebook.css", "notebook-tools.js")
 
@@ -27,7 +29,11 @@ def prepare():
         raise ValueError("Static serving contract changed")
     assets = {}
     for name in PUBLIC_FILES:
-        content = (ROOT / "public" / name).read_text()
+        asset = ROOT / "public" / name
+        if name.endswith(".webp"):
+            assets["/" + name] = ["image/webp", base64.b64encode(asset.read_bytes()).decode("ascii"), True]
+            continue
+        content = asset.read_text(encoding="utf-8")
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
         assets["/" + name] = [mime + "; charset=utf-8", content]
     static_handler = """
@@ -36,7 +42,9 @@ function parkingStatic(request) {
   const path = new URL(request.url).pathname;
   const item = parkingAssets.get(path === "/" ? "/index.html" : path);
   if (!item || !["GET", "HEAD"].includes(request.method)) return new Response("Not found", {status:404});
-  return new Response(request.method === "HEAD" ? null : item[1], {headers:{
+  const body = request.method === "HEAD" ? null : item[2]
+    ? Uint8Array.from(atob(item[1]), c => c.charCodeAt(0)) : item[1];
+  return new Response(body, {headers:{
     "Content-Type":item[0], "Cache-Control":"no-cache", "X-Content-Type-Options":"nosniff",
     "Referrer-Policy":"no-referrer", "X-Frame-Options":"DENY",
     "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"

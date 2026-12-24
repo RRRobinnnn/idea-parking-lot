@@ -16,6 +16,14 @@ const pageNonce = newId();
 const selected = new Set();
 const moving = new Set();
 const viewNames = {active:"我的灵感", archived:"已归档", trash:"回收站"};
+const smallScreen = matchMedia("(max-width: 820px)");
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+const themeKey = "parking.ui.theme";
+const layoutKey = "parking.ui.layout";
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+let pinnedOnly = false, linking = false, layout = "list", showingSearch = false;
+let linkIndex, lastSource = "", draftMatches = [], matchTimer, pairNumber = 0;
+let sourceOutline = "", aiOutline = "", outlineMode = "sources";
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {year:"numeric", month:"short", day:"numeric"});
 let user = null, cards = [], visible = [], view = "active", register = false;
 let undo = null, undoTimer;
@@ -27,6 +35,9 @@ let downloadTicket = 0, downloadPoll;
 let outlineTicket = 0, outlineInput = "";
 let captureRetries = new WeakMap();
 const modelKey = "parking.model-preference";
+const cloudKey = account => "parking.api-model." + storageOwner(account);
+const cloudNames = {deepseek:"DeepSeek", openai:"OpenAI"};
+let cloudChoice = null;
 
 function readLocal(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -56,7 +67,12 @@ function newId() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 function pendingCard(entry) { return {...entry.data, id: "pending-" + entry.data.requestId, createdAt: entry.createdAt, pending: true, archived: false, version: 0}; }
-function allCards() { return [...outbox(user).map(pendingCard), ...cards]; }
+function allCards() {
+  const queued = outbox(user);
+  if (!queued.length) return cards.slice();
+  const synced = new Set(cards.map(card => card.requestId));
+  return [...queued.filter(entry => !synced.has(entry.data.requestId)).map(pendingCard), ...cards];
+}
 function toast(message) {
   $("status").textContent = message;
   if ($("edit-dialog").open) $("edit-feedback").textContent = message;
@@ -104,7 +120,16 @@ function updateAuthMode() {
   $("auth-error").textContent = "";
 }
 function clearPrivate() {
+  Garage.reset();
+  tagTones.clear();
   aiTicket++; modelTicket++; revision++;
+  cloudChoice = null;
+  $("account-email").removeAttribute("title");
+  $("api-key").value = $("cloud-text").textContent = $("cloud-model").textContent = "";
+  $("settings-message").textContent = "";
+  $("settings-model").replaceChildren();
+  $("quick-provider").hidden = true;
+  $("quick-provider").removeAttribute("title");
   clearOutline();
   captureBusy = false; $("capture-form").inert = false;
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
@@ -124,6 +149,13 @@ function clearPrivate() {
   $("workspace-menu").open = false;
   $("list-message").hidden = true;
   $("select-all").checked = false;
+  for (const key of ["tag-list","connections","profile-name","avatar","match-text","link-content","edit-stamp"]) $(key).replaceChildren();
+  $("wide-search").value = "";
+  lastSource = ""; linkIndex = null; draftMatches = []; clearTimeout(matchTimer);
+  $("draft-match").hidden = $("query-bar").hidden = $("quick-write").hidden = true;
+  $("view-title").textContent = viewNames.active;
+  pinnedOnly = linking = showingSearch = false;
+  closeDrawer();
   selected.clear();
   cards = []; visible = []; reviewCards = []; exportItems = []; editBase = aiResult = pairUrl = null;
   view = "active"; online = false; rendered = "";
@@ -153,9 +185,13 @@ function changeUser(next, remember = true) {
     cards = readLocal(snapshotKey(next), []);
     $("account-email").textContent = next.email;
     $("account-email").title = next.email;
+    const name = next.email.split("@")[0];
+    $("profile-name").textContent = name;
+    $("avatar").textContent = Array.from(name)[0]?.toUpperCase() || "P";
     $("voice-toggle").hidden = !bridge() && !feature()?.canRecord?.();
     $("organize-new").hidden = !canUseAI();
     $("model-settings").hidden = !canUseAI();
+    syncCloudChoice();
     $("capture-submit").disabled = false;
     setView("active");
   } else {
@@ -166,18 +202,23 @@ function cacheCards() {
   try { writeLocal(snapshotKey(user), cards); }
   catch { toast("已保存到账号，浏览器空间不足，暂时无法更新离线副本。"); }
 }
-function accept(item, previousId) {
+function resolvePending(item, requestId = item.requestId) {
+  if (!requestId) return;
+  const previousId = "pending-" + requestId;
+  if (selected.delete(previousId)) selected.add(String(item.id));
+  if (editBase?.id === previousId) {
+    // Keep the original edit base if another tab has already changed this record.
+    editBase = item.version === 1 ? item : {...editBase, id:item.id, pending:false, version:1};
+    $("edit-submit").disabled = $("edit-archive").disabled = false;
+    $("edit-error").textContent = "";
+  }
+}
+function accept(item, requestId) {
   revision++;
   const i = cards.findIndex((card) => String(card.id) === String(item.id));
-  if (i < 0) cards.unshift(item); else cards[i] = item;
-  if (previousId) {
-    if (selected.delete(previousId)) selected.add(String(item.id));
-    if (String(editBase?.id) === previousId) {
-      editBase = item;
-      $("edit-submit").disabled = $("edit-archive").disabled = false;
-      $("edit-error").textContent = "";
-    }
-  }
+  if (i < 0) cards.unshift(item);
+  else if (item.version >= cards[i].version) cards[i] = item;
+  resolvePending(i < 0 ? item : cards[i], requestId);
   cacheCards(); render();
 }
 async function uploadQueue(owner, generation) {
@@ -186,7 +227,7 @@ async function uploadQueue(owner, generation) {
     const record = await api("/api/ideas", "POST", entry.data, owner);
     if (!owned(owner, generation)) return;
     removeLocal(queuePrefix(owner) + entry.data.requestId);
-    accept(record, "pending-" + entry.data.requestId);
+    accept(record, entry.data.requestId);
   }
 }
 async function refresh() {
@@ -222,6 +263,7 @@ async function refresh() {
     if (!owned(owner, generation)) return;
     if (before === revision && JSON.stringify(result.ideas) !== JSON.stringify(cards)) {
       cards = result.ideas;
+      for (const card of cards) resolvePending(card);
       cacheCards();
     }
     online = true;
@@ -304,24 +346,93 @@ function moveButton(item, field, label, icon) {
   button.append(label);
   return button;
 }
+const clockFormat = new Intl.DateTimeFormat("zh-CN", {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
+const tagColors = ["#388bca","#df7957","#7885d8","#48a384","#ba799e","#c08d2d","#329ba4"];
+const tagTones = new Map();
+function tagColor(tag) {
+  if (!tagTones.has(tag)) tagTones.set(tag,tagColors[tagTones.size % tagColors.length]);
+  return tagTones.get(tag);
+}
+function itemDate(item) {
+  return $("sort").value === "updated" ? item.updatedAt || item.createdAt : item.createdAt;
+}
+function shortDay(date) {
+  const today = new Date(), yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "今天";
+  if (date.toDateString() === yesterday.toDateString()) return "昨天";
+  if (!Number.isFinite(date.getTime())) return "更早";
+  return date.getFullYear() === today.getFullYear() ? (date.getMonth()+1) + "月" + date.getDate() + "日" : dateFormat.format(date);
+}
+function markedText(node,text,needle) {
+  if (!needle) { node.textContent = text; return; }
+  const lower = text.toLowerCase();
+  let cursor = 0, found = lower.indexOf(needle);
+  while (found >= 0) {
+    const mark = document.createElement("mark");
+    mark.textContent = text.slice(found,found+needle.length);
+    node.append(text.slice(cursor,found),mark);
+    cursor = found+needle.length;
+    found = lower.indexOf(needle,cursor);
+  }
+  node.append(text.slice(cursor));
+}
+function tagButton(tag, count) {
+  const button = document.createElement("button"), label = document.createElement("span");
+  button.type = "button"; button.dataset.tag = tag;
+  button.style.setProperty("--tag",tagColor(tag));
+  label.className = "label"; label.textContent = tag; button.append(label);
+  if (count !== undefined) {
+    const number = document.createElement("span");
+    number.textContent = count; button.append(number);
+    button.setAttribute("aria-pressed",String($("tag-filter").value === tag));
+  } else button.className = "tag";
+  return button;
+}
+function groupedNotes() {
+  const fragment = document.createDocumentFragment();
+  let group = "";
+  for (const [index,item] of visible.entries()) {
+    const day = item.pinned && !pinnedOnly ? "已置顶" : shortDay(new Date(itemDate(item)));
+    if (group !== day) {
+      const heading = document.createElement("li");
+      heading.className = "day"; heading.setAttribute("role","presentation");
+      heading.textContent = day; fragment.append(heading); group = day;
+    }
+    const row = makeRow(item);
+    row.dataset.bay = index;
+    const plate = document.createElement("span");
+    plate.className = "plate";
+    plate.textContent = Garage.number(index);
+    row.append(plate);
+    fragment.append(row);
+  }
+  return fragment;
+}
 function makeRow(item) {
   const row = document.createElement("li"), id = String(item.id);
+  row.className = "note";
   if (managing) {
     const check = document.createElement("input"); check.type = "checkbox";
     check.dataset.select = id; check.checked = selected.has(id);
     check.setAttribute("aria-label","选择灵感：" + item.idea.slice(0,40)); row.append(check);
   }
   const body = document.createElement("div"); body.className = "idea-body";
-  const created = new Date(item.createdAt);
-  if (item.createdAt && Number.isFinite(created.getTime())) {
+  const created = new Date(itemDate(item));
+  if (Number.isFinite(created.getTime())) {
     const date = document.createElement("time"); date.className = "idea-date";
-    date.dateTime = created.toISOString(); date.textContent = dateFormat.format(created); body.append(date);
+    date.dateTime = created.toISOString(); date.title = created.toLocaleString("zh-CN");
+    date.textContent = item.pinned && !pinnedOnly ? shortDay(created) : clockFormat.format(created);
+    row.append(date);
   }
   const open = document.createElement("button"); open.type = "button"; open.dataset.id = id;
-  open.className = "idea-open"; open.textContent = item.idea; body.append(open); row.append(body);
+  open.className = "idea-open"; markedText(open,item.idea,$("search").value.trim().toLowerCase());
+  const tags = document.createElement("div"); tags.className = "tags";
+  for (const tag of item.tags || []) tags.append(tagButton(tag));
+  body.append(open,tags); row.append(body);
   if (item.pending || (item.status && item.status !== "parked")) {
     const badge = document.createElement("span"); badge.className = item.pending ? "pending-label" : "state-badge";
-    badge.textContent = item.pending ? "待同步" : stateText[item.status]; body.append(badge);
+    badge.textContent = item.pending ? "待同步" : stateText[item.status]; tags.append(badge);
   }
   const menu = document.createElement("details"); menu.className = "menu row-menu";
   menu.innerHTML = '<summary class="icon-btn" aria-label="灵感操作"><svg aria-hidden="true"><use href="#i-more"/></svg></summary><div class="menu-list"><button type="button">复制推进提示词</button><button type="button">导出这条</button></div>';
@@ -341,7 +452,7 @@ function makeRow(item) {
 }
 function selectionInfo() {
   $("selection-bar").hidden = selected.size === 0;
-  $("outline-selected").hidden = selected.size < 2 || view === "trash" || !canUseAI();
+  $("outline-selected").hidden = selected.size < 2 || view === "trash";
   $("selection-count").textContent = "已选 " + selected.size + " 条";
   const count = visible.filter((item) => selected.has(String(item.id))).length;
   $("select-all").checked = count > 0 && count === visible.length;
@@ -352,36 +463,70 @@ function render() {
   const all = allCards(), pending = all.filter((c) => c.pending).length;
   connection(pending ? pending + " 条待同步" : online ? "已同步" : "离线", online && !pending ? "online" : "offline");
   const list = all.filter((item) => cardView(item) === view);
-  const ids = new Set(list.map((c) => String(c.id)));
-  for (const id of selected) if (!ids.has(id)) selected.delete(id);
-  const tags = [...new Set(list.flatMap((c) => c.tags || []))].sort((a, b) => a.localeCompare(b));
+  const active = all.filter(item => cardView(item) === "active");
+  const pins = new Set(active.filter(item => pinKeys(item).some(key => readLocal(key, false) === true)).map(item => item.id));
+  const counts = new Map();
+  for (const item of list) {
+    for (const tag of item.tags || []) counts.set(tag,(counts.get(tag) || 0) + 1);
+  }
   const filter = $("tag-filter"), previous = filter.value;
-  if (JSON.stringify(tags) !== filter.dataset.tags) {
-    filter.replaceChildren(new Option("全部标签", ""), ...tags.map((tag) => new Option(tag, tag)));
-    filter.dataset.tags = JSON.stringify(tags);
-    filter.value = tags.includes(previous) ? previous : "";
+  const tags = [...counts].sort((a,b) => b[1]-a[1]);
+  const tagSignature = JSON.stringify(tags);
+  if (filter.dataset.tags !== tagSignature) {
+    filter.replaceChildren(new Option("全部标签", ""), ...tags.map(([tag]) => new Option(tag,tag)));
+    filter.dataset.tags = tagSignature;
+    filter.value = counts.has(previous) ? previous : "";
+    $("tag-list").replaceChildren(...tags.map(([tag,count]) => tagButton(tag,count)));
+    $("tag-group").hidden = !tags.length;
   }
+  for (const button of $("tag-list").children) button.setAttribute("aria-pressed", String(button.dataset.tag === filter.value));
   const query = $("search").value.trim().toLowerCase();
-  visible = list.filter((item) => (!filter.value || item.tags?.includes(filter.value)) &&
-    [item.idea, item.source, item.nextStep, item.original, item.notes, ...(item.tags || [])].some((v) => v?.toLowerCase().includes(query)));
-  if (view === "active") {
-    visible = visible.map(item => ({...item, pinned: pinKeys(item).some(key => readLocal(key, false) === true)}));
-    visible.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  visible = list.filter(item => (!filter.value || item.tags?.includes(filter.value)) && (!pinnedOnly || pins.has(item.id)) &&
+    (!query || [item.idea,item.source,item.nextStep,item.original,item.notes,...(item.tags || [])].some(v => v?.toLowerCase().includes(query))));
+  if (view === "active") visible = visible.map(item => ({...item,pinned:pins.has(item.id)}));
+  const order = $("sort").value === "old" ? 1 : -1;
+  visible.sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || order * (itemDate(a) || "").localeCompare(itemDate(b) || ""));
+  for (const name of Object.keys(viewNames)) {
+    $("count-" + name).textContent = all.filter(item => cardView(item) === name).length;
+    $("tab-" + name).setAttribute("aria-pressed",String(name === view && !pinnedOnly && !linking && !filter.value));
   }
-  for (const name of Object.keys(viewNames)) $("count-" + name).textContent = all.filter((item) => cardView(item) === name).length;
+  $("count-pinned").textContent = pins.size;
+  $("tab-pinned").setAttribute("aria-pressed",String(pinnedOnly));
+  $("tab-links").setAttribute("aria-pressed",String(linking));
+  $("view-title").textContent = linking ? "灵感连线" : pinnedOnly ? "星标灵感" :
+    filter.value && view === "active" ? filter.value : viewNames[view];
   $("view-count").textContent = visible.length + " 条";
-  const signature = JSON.stringify([visible, [...selected], [...moving], managing]);
+  if (selected.size) {
+    const ids = new Set(visible.map(item => String(item.id)));
+    for (const id of selected) if (!ids.has(id)) selected.delete(id);
+  }
+  $("capture-form").hidden = false;
+  $("query-bar").hidden = !showingSearch || !smallScreen.matches;
+  $("tag-group").hidden = !tags.length || linking;
+  $("connections").hidden = !linking;
+  document.querySelector(".records").hidden = linking;
+  const signature = JSON.stringify([visible,[...selected],[...moving],managing,pinnedOnly,query,$("sort").value,new Date().toDateString()]);
   if (signature !== rendered) {
     const focused = document.activeElement?.dataset || {};
-    $("results").replaceChildren(...visible.map(makeRow)); rendered = signature;
+    $("results").replaceChildren(groupedNotes()); rendered = signature;
     for (const name of ["id","prompt","select","pin","archived","deleted","export"]) {
       if (focused[name]) $("results").querySelector('[data-' + name + '="' + CSS.escape(focused[name]) + '"]')?.focus({preventScroll:true});
     }
   }
+  Garage.assignCars(all);
+  Garage.update(visible, all.length ? "这里暂时没有灵感" : "写下第一条灵感");
   selectionInfo();
-  $("list-message").textContent = visible.length ? "" : query || filter.value ? "没有匹配的灵感。" :
+  $("list-message").textContent = visible.length ? "" : query || filter.value ? "没有匹配的灵感。" : pinnedOnly ? "点亮灵感旁的星标，就能在这里找到它。" :
     {active:"写下第一条灵感，它会出现在这里。", archived:"还没有归档的灵感。", trash:"回收站是空的。"}[view];
   $("list-message").hidden = !!visible.length;
+  const source = JSON.stringify(active.map(item => [item.id,item.version,item.requestId]));
+  if (source !== lastSource) {
+    lastSource = source; linkIndex = null;
+    if (linking) showLinks();
+    if ($("link-dialog").open) $("link-dialog").close();
+    scheduleMatch();
+  }
+  updateQuickWrite();
   if ($("review-dialog").open) {
     const previous = reviewIndex;
     while (reviewCards[reviewIndex] && !cards.some((card) => card.id === reviewCards[reviewIndex].id && cardView(card) === "active")) reviewIndex++;
@@ -389,12 +534,24 @@ function render() {
   }
 }
 function setView(value) {
-  view = value;
-  for (const name of Object.keys(viewNames)) $("tab-" + name).setAttribute("aria-pressed", String(name === view));
-  $("view-title").textContent = viewNames[view];
-  $("capture-form").hidden = view !== "active";
+  Garage.first();
+  pinnedOnly = value === "pinned"; linking = value === "links"; pairNumber = 0;
+  view = pinnedOnly || linking ? "active" : value;
   $("workspace-menu").open = false;
+  $("search").value = $("wide-search").value = $("tag-filter").value = "";
+  $("tag-filter").dispatchEvent(new Event("input"));
+  showingSearch = false; closeDrawer();
   setManaging(false);
+  if (linking) showLinks();
+  if (smallScreen.matches && document.activeElement?.closest("#workspace")) $("workspace").scrollIntoView({block:"start"});
+  else window.scrollTo(0,0);
+}
+function chooseTag(tag) {
+  if (linking || pinnedOnly) setView("active");
+  $("tag-filter").value = $("tag-filter").value === tag ? "" : tag;
+  $("tag-filter").dispatchEvent(new Event("input"));
+  closeDrawer(); Garage.first(); render();
+  if (smallScreen.matches) $("workspace").scrollIntoView(); else window.scrollTo(0,0);
 }
 function clearUndo() {
   clearTimeout(undoTimer); undo = null;
@@ -439,8 +596,8 @@ function setManaging(value) {
   managing = value;
   $("manage-panel").hidden = !value;
   $("manage-toggle").setAttribute("aria-expanded", String(value));
-  $("manage-toggle").textContent = value ? "完成" : "管理";
-  if (!value) { $("tag-filter").value = $("search").value = ""; selected.clear(); }
+  $("manage-toggle").querySelector("span").textContent = value ? "完成" : "多选";
+  if (!value) selected.clear();
   render();
 }
 function showField(id, visible, focus = false) {
@@ -520,6 +677,7 @@ async function saveNew(draft, original, rows = [], singleKey = $("capture-form")
       row?.remove();
     }
     if (!$("quick-split").childElementCount) {
+      Garage.park(entries.at(-1).data.requestId);
       form.reset(); resetCaptureTools();
       setView("active");
       try { bridge()?.postMessage({action: "captureSaved"})?.catch?.(() => {}); } catch {}
@@ -546,16 +704,26 @@ async function createIdea(event) {
     if (epoch === generation) toast(error.message + " 未保存的草稿仍可编辑。");
   }
 }
+function resizeInput(input) {
+  input.style.height = "auto";
+  input.style.height = input.scrollHeight + "px";
+}
 function showEditor(item) {
   editBase = item; aiResult = null; aiTicket++; modelTicket++;
   $("edit-form").reset();
   for (const [field, id] of [["idea","edit-idea"],["source","edit-source"],["nextStep","edit-next"],["notes","edit-notes"]]) $(id).value = item[field] || "";
   $("edit-tags").value = (item.tags || []).join("，"); $("edit-state").value = item.status || "parked";
   $("edit-original").textContent = item.original ?? item.idea;
-  $("edit-extras").hidden = $("edit-tools").hidden = true;
-  $("edit-more").setAttribute("aria-expanded", "false"); $("edit-more").textContent = "更多";
+  const extras = !!(item.source || item.nextStep);
+  $("edit-extras").hidden = !extras; $("edit-tools").hidden = true;
+  $("edit-more").setAttribute("aria-expanded", String(extras));
+  $("edit-more").querySelector("span").textContent = extras ? "收起补充" : "补充信息";
+  const position = visible.findIndex(note => note.id === item.id);
+  Garage.fitCar($("edit-vehicle"),item);
+  $("edit-bay").textContent = position >= 0 ? Garage.number(position) : "P.";
+  $("edit-stamp").textContent = [item.createdAt && dateFormat.format(new Date(item.createdAt)),...(item.tags || [])].filter(Boolean).join("  ·  ");
   $("open-edit-tools").setAttribute("aria-expanded","false");
-  document.querySelectorAll("#edit-extras .edit-section").forEach((el) => { el.hidden = true; });
+  document.querySelectorAll("#edit-panels .edit-section").forEach((el) => { el.hidden = true; });
   document.querySelector('[data-edit-panel="ai"]').hidden = !canUseAI();
   showField("edit-source", !!item.source); showField("edit-next", !!item.nextStep);
   $("ai-message").textContent = $("edit-feedback").textContent = ""; $("ai-preview").hidden = $("ai-apply").hidden = true;
@@ -567,6 +735,8 @@ function showEditor(item) {
   $("edit-submit").disabled = $("edit-archive").disabled = !!item.pending;
   $("edit-error").textContent = item.pending ? "已离线保存。完成同步后即可修改这条灵感。" : "";
   $("edit-dialog").showModal();
+  $("edit-dialog").scrollTop = 0;
+  resizeInput($("edit-idea"));
 }
 function editorCard() { return {...editBase, ...fieldValues("edit"), original: editBase.original ?? editBase.idea}; }
 function showConflict(current, draft) {
@@ -654,14 +824,43 @@ async function decideReview(action) {
     } else $("review-error").textContent = error.message;
   } finally { buttons.forEach((b) => { b.disabled = false; }); }
 }
+function updateProviderButton() {
+  const button = $("quick-provider");
+  button.hidden = !user || !feature()?.canUseCloud?.();
+  button.textContent = cloudChoice ? cloudNames[cloudChoice.provider] : "接入 API";
+  button.title = cloudChoice ? "AI 设置 · " + cloudChoice.model : "AI 设置 · DeepSeek 或 OpenAI";
+}
+function syncCloudChoice() {
+  const saved = user && feature()?.canUseCloud?.() && readLocal(cloudKey(user), null);
+  cloudChoice = saved && feature().isCloud(saved.provider) && typeof saved.model === "string" && saved.model
+    ? {provider:saved.provider, model:saved.model} : null;
+  updateProviderButton();
+}
+function setCloudChoice(choice) {
+  if (!user) return;
+  cloudChoice = choice;
+  if (choice) {
+    try { writeLocal(cloudKey(user), choice); } catch {}
+  } else removeLocal(cloudKey(user));
+  updateProviderButton();
+}
 function preferredModel() {
+  if (cloudChoice) return cloudChoice;
   const choice = readLocal(modelKey, {});
-  return {provider: choice.provider === "lmstudio" ? "lmstudio" : "ollama", model: choice.model || ""};
+  const available = choice.provider === "lmstudio" || (choice.provider === "builtin" && feature()?.canDownloadModel());
+  return {provider:available ? choice.provider : "ollama", model:choice.model || ""};
 }
 async function resolveModel(owner, current) {
   const preferred = preferredModel();
-  const providers = [preferred.provider, preferred.provider === "ollama" ? "lmstudio" : "ollama"];
-  if (feature().canDownloadModel()) providers.push("builtin");
+  if (feature().isCloud(preferred.provider)) {
+    const {models, connectionId} = await feature().connection(preferred.provider, owner);
+    if (!current()) return null;
+    if (!models.length || !connectionId) throw Error("请在 AI 设置中重新连接 " + cloudNames[preferred.provider] + "。");
+    if (!models.includes(preferred.model)) throw Error("所选模型暂不可用，请在 AI 设置中重新选择。");
+    return {...preferred, connectionId};
+  }
+  const providers = new Set([preferred.provider, "ollama", "lmstudio"]);
+  if (feature().canDownloadModel()) providers.add("builtin");
   for (const provider of providers) {
     if (!current()) return null;
     let models;
@@ -669,29 +868,156 @@ async function resolveModel(owner, current) {
     if (!current()) return null;
     if (models.length) return {provider, model:provider === preferred.provider && models.includes(preferred.model) ? preferred.model : models[0]};
   }
-  throw new Error(feature().canDownloadModel() ? "还没有可用模型。可下载离线模型，或复制提示词给常用的 AI。" : "暂未连接本地模型。可复制提示词，粘贴到你常用的 AI。");
+  throw new Error(feature().canUseCloud() ? "请先连接 DeepSeek 或 OpenAI，也可以使用离线模型。" : "暂未连接本地模型。可复制提示词，粘贴到你常用的 AI。");
 }
 function rememberModel() {
-  if (!$("settings-model").value) return;
-  try { writeLocal(modelKey, {provider:$("settings-provider").value, model:$("settings-model").value}); } catch {}
+  if (!user) return;
+  const choice = {provider:$("settings-provider").value, model:$("settings-model").value};
+  if (feature().isCloud(choice.provider)) {
+    if (choice.model) setCloudChoice(choice);
+    return;
+  }
+  setCloudChoice(null);
+  try { writeLocal(modelKey, choice); } catch {}
 }
-async function loadModels() {
+function renderCloudModels(provider, models, activate) {
+  const connected = models.length > 0, select = $("settings-model");
+  $("settings-message").dataset.tone = connected ? "connected" : "";
+  const preferred = cloudChoice?.provider === provider ? cloudChoice.model : "";
+  select.replaceChildren(...models.map(name => new Option(name, name)));
+  select.disabled = !connected;
+  $("settings-refresh").hidden = $("api-disconnect").hidden = !connected;
+  $("api-key").placeholder = connected ? "粘贴新密钥以更换" : "粘贴 API Key";
+  $("api-connect").textContent = connected ? "验证并更换" : "验证并连接";
+  if (!connected) {
+    select.add(new Option("请先连接", ""));
+    $("settings-message").textContent = preferred ? "上次连接已结束，请重新填写 API Key。" : "";
+    return;
+  }
+  if (preferred && !models.includes(preferred)) {
+    const missing = new Option(preferred + "（暂不可用）", preferred);
+    missing.disabled = true; select.add(missing); select.value = preferred;
+    $("settings-message").dataset.tone = "error";
+    $("settings-message").textContent = "默认模型暂不可用，请重新选择。";
+    return;
+  }
+  select.value = preferred || models[0];
+  if (activate) rememberModel();
+  $("settings-message").textContent = "已连接 " + cloudNames[provider] + "，发送前会请你确认。";
+}
+async function loadModels(action = "status") {
   if (!user || !canUseAI() || !$("model-dialog").open) return;
-  const ticket = ++modelTicket, provider = $("settings-provider").value, previous = preferredModel();
-  $("settings-model").replaceChildren(); $("settings-message").textContent = "正在读取本机模型…";
+  const owner = user, generation = epoch, ticket = ++modelTicket;
+  const provider = $("settings-provider").value, previous = preferredModel();
+  const cloud = feature().isCloud(provider), select = $("settings-model"), message = $("settings-message");
+  const current = () => modelTicket === ticket && owned(owner,generation) && $("model-dialog").open;
+  const key = action === "connect" ? $("api-key").value.trim() : undefined;
+  $("api-key").value = "";
+  $("api-controls").hidden = !cloud;
+  $("api-key-label").textContent = cloud ? cloudNames[provider] + " API Key" : "API Key";
+  $("settings-install").hidden = cloud || !feature().canDownloadModel();
+  $("settings-refresh").hidden = cloud && $("api-disconnect").hidden;
+  if (!cloud || action === "status" || action === "select") {
+    select.replaceChildren();
+    $("api-disconnect").hidden = true;
+    $("settings-refresh").hidden = cloud;
+    $("api-connect").textContent = "验证并连接";
+    $("api-key").placeholder = "粘贴 API Key";
+  }
+  select.disabled = $("api-connect").disabled = $("settings-refresh").disabled = true;
+  $("api-disconnect").disabled = true;
+  const committing = cloud && ["connect","disconnect","refresh"].includes(action);
+  $("settings-finish").disabled = true;
+  $("model-dialog").querySelector("[data-close-dialog]").disabled = committing;
+  $("api-key").disabled = $("settings-provider").disabled = committing;
+  message.dataset.tone = "";
+  message.textContent = !cloud ? "正在读取本机模型…" : action === "disconnect" ? "正在断开…" :
+    action === "connect" || action === "refresh" ? "正在验证模型列表…" : "正在检查连接…";
   try {
-    const models = await feature().models(provider, user);
-    if (modelTicket !== ticket || !$("model-dialog").open) return;
-    $("settings-model").replaceChildren(...models.map((name) => new Option(name, name)));
-    if (previous.provider === provider && models.includes(previous.model)) $("settings-model").value = previous.model;
-    $("settings-message").textContent = models.length ? "" : "请先启动服务并加载模型，然后刷新列表。";
-    rememberModel();
-  } catch (error) { if (modelTicket === ticket) $("settings-message").textContent = error.message + " 启动服务后刷新列表。"; }
+    if (cloud) {
+      if (!feature().canUseCloud()) throw Error("请在本机应用中连接 API。");
+      let models;
+      if (action === "disconnect") {
+        await feature().disconnect(provider, owner);
+        if (!current()) return;
+        if (cloudChoice?.provider === provider) setCloudChoice(null);
+        models = [];
+      } else if (action === "connect" || action === "refresh") {
+        models = (await feature().connect(provider, key, owner)).models;
+      } else models = await feature().models(provider, owner);
+      if (!current()) return;
+      renderCloudModels(provider, models, action !== "status");
+      if (action === "disconnect") message.textContent = "已断开，密钥已清除。";
+      return;
+    }
+    const models = await feature().models(provider, owner);
+    if (!current()) return;
+    select.replaceChildren(new Option("自动选择", ""), ...models.map(name => new Option(name, name)));
+    if (previous.provider === provider && previous.model) {
+      if (!models.includes(previous.model)) {
+        const missing = new Option(previous.model + "（暂不可用）", previous.model);
+        missing.disabled = true; select.add(missing);
+      }
+      select.value = previous.model;
+    }
+    if (select.selectedOptions[0]?.disabled) {
+      message.dataset.tone = "error";
+      message.textContent = "默认模型暂不可用。" + (models.length
+        ? "当前将使用「" + models[0] + "」。" : "整理时会尝试其他本机服务。");
+    } else {
+      message.textContent = models.length ? "" : provider === "builtin" ? "可点「获取离线模型」查看或下载。" : "请先启动服务并加载模型，然后刷新列表。";
+    }
+  } catch (error) {
+    if (current()) {
+      message.dataset.tone = "error";
+      message.textContent = error.message + (cloud ? "" : " 启动服务后刷新列表。");
+    }
+  } finally {
+    if (current()) {
+      select.disabled = cloud && !select.value;
+      $("settings-finish").disabled = $("api-key").disabled = false;
+      $("model-dialog").querySelector("[data-close-dialog]").disabled = false;
+      $("settings-provider").disabled = $("api-connect").disabled = $("settings-refresh").disabled = $("api-disconnect").disabled = false;
+    }
+  }
 }
-function openModelSettings() {
-  $("settings-install").hidden = !feature().canDownloadModel();
-  $("workspace-menu").open = false; $("settings-provider").value = preferredModel().provider;
+function openModelSettings(startOnApi = false) {
+  if (!user || $("model-dialog").open) return;
+  $("api-options").hidden = !feature().canUseCloud();
+  $("settings-provider").querySelector('[value="builtin"]').hidden = !feature().canDownloadModel();
+  $("workspace-menu").open = false;
+  $("settings-provider").value = startOnApi === true && !cloudChoice && feature().canUseCloud() ? "deepseek" : preferredModel().provider;
   $("model-dialog").showModal(); void loadModels();
+}
+function confirmCloud(model, mode, card) {
+  const dialog = $("cloud-confirm");
+  if (dialog.open) return Promise.resolve(false);
+  const name = cloudNames[model.provider];
+  const describe = item => Object.entries(item).filter(([,value]) => value?.length)
+    .map(([field,value]) => (labels[field] || field) + "  " + (Array.isArray(value) ? value.join("、") : value)).join("\n");
+  const preview = mode === "outline"
+    ? JSON.parse(card.idea).map((item,index) => (index + 1) + ". " + describe(item)).join("\n\n")
+    : describe(card);
+  $("cloud-title").textContent = "发送给 " + name + "？";
+  $("cloud-model").textContent = "模型  " + model.model;
+  $("cloud-text").textContent = preview;
+  dialog.returnValue = "";
+  dialog.showModal();
+  $("cloud-text").scrollTop = 0;
+  return new Promise(resolve => dialog.addEventListener("close", () => {
+    $("cloud-text").textContent = $("cloud-model").textContent = "";
+    resolve(dialog.returnValue === "send");
+  }, {once:true}));
+}
+async function generateWithModel(model, mode, item, owner, current) {
+  const card = {idea:item.idea || "", source:item.source || "", nextStep:item.nextStep || ""};
+  if (feature().isCloud(model.provider)) {
+    const confirmed = await confirmCloud(model, mode, card);
+    if (!current()) return null;
+    if (!confirmed) throw Error("已取消发送，原文仍在。");
+    if (cloudChoice?.provider !== model.provider || cloudChoice.model !== model.model) throw Error("AI 设置已更改，请重新确认。");
+  }
+  return feature().runAI(model.provider, model.model, mode, card, owner, model.connectionId);
 }
 function updateQuickSave() {
   const splitting = !$("quick-split").hidden;
@@ -700,6 +1026,7 @@ function updateQuickSave() {
   $("capture-submit").disabled = !user || captureBusy || (splitting && !count);
 }
 function showSplitIdeas(ideas) {
+  $("draft-match").hidden = true;
   const rows = ideas.map((idea, index) => {
     const row = document.createElement("div"), check = document.createElement("input"), input = document.createElement("textarea");
     row.className = "split-row"; row.dataset.requestId = newId();
@@ -735,7 +1062,7 @@ async function quickClean() {
     const selectedModel = await resolveModel(owner,current);
     if (!selectedModel || !current()) return;
     const card = {idea:raw, source:$("new-source").value, nextStep:$("new-next").value};
-    const answer = await feature().runAI(selectedModel.provider, selectedModel.model, "split", card, owner);
+    const answer = await generateWithModel(selectedModel, "split", card, owner, current);
     if (!current()) return;
     const ideas = answer.ideas;
     if (!Array.isArray(ideas) || !ideas.length || ideas.length > 12 ||
@@ -752,8 +1079,8 @@ async function quickClean() {
     if (current()) {
       $("quick-ai-message").textContent = error.message;
       $("quick-ai-settings").hidden = $("quick-ai-copy").hidden = false;
-      $("quick-ai-install").hidden = !feature().canDownloadModel();
-      $("quick-ai-dismiss").hidden = true;
+      $("quick-ai-install").hidden = !!cloudChoice || !feature().canDownloadModel();
+      $("quick-ai-dismiss").hidden = !cloudChoice;
     }
   } finally { if (current()) $("organize-new").disabled = !$("quick-split").hidden; }
 }
@@ -802,19 +1129,19 @@ function undoQuickPreview() {
 }
 function showEditPanel(panel) {
   $("edit-tools").hidden = true; $("open-edit-tools").setAttribute("aria-expanded","false");
-  document.querySelectorAll("#edit-extras .edit-section").forEach((el) => { el.hidden = el.id !== panel + "-section"; });
+  document.querySelectorAll("#edit-panels .edit-section").forEach((el) => { el.hidden = el.id !== panel + "-section"; });
 }
 async function genAI() {
   if (!editBase || $("ai-run").disabled) return;
   const ticket = ++aiTicket, mode = $("ai-mode").value;
   aiResult = null; $("ai-apply").hidden = $("ai-preview").hidden = true; $("ai-run").disabled = true;
-  $("ai-message").textContent = "本地模型正在生成…";
+  $("ai-message").textContent = "正在生成…";
   try {
     const item = editorCard();
     const context = mode === "clean" ? {...item, idea:item.original || item.idea} : item;
     const owner = user, model = await resolveModel(owner, () => ticket === aiTicket);
     if (!model || ticket !== aiTicket) return;
-    const answer = await feature().runAI(model.provider, model.model, mode, context, owner);
+    const answer = await generateWithModel(model, mode, context, owner, () => ticket === aiTicket);
     if (ticket !== aiTicket) return;
     const structured = mode === "clean" || mode === "card";
     const preview = structured
@@ -845,6 +1172,8 @@ function applyAI() {
     if ([...merged].length > 20000) { $("ai-message").textContent = "推进笔记将超过 20000 字符，请先缩短笔记。"; return; }
     notes.value = merged; showEditPanel("notes");
   }
+  if ((mode === "clean" || mode === "card" || mode === "next") && ($("edit-source").value || $("edit-next").value) && $("edit-extras").hidden) $("edit-more").click();
+  resizeInput($("edit-idea"));
   $("ai-message").textContent = "已加入当前草稿，保存后会同步。"; $("ai-apply").hidden = true; aiResult = null;
 }
 async function copyPrompt(item, mode) {
@@ -860,33 +1189,131 @@ async function copyPrompt(item, mode) {
     $("prompt-dialog").showModal(); $("manual-prompt").select();
   }
 }
-function clearOutline() {
-  outlineTicket++; outlineInput = "";
-  $("outline-text").value = $("outline-message").textContent = "";
-  for (const id of ["outline-text","outline-retry","outline-settings","outline-copy","outline-download"]) $(id).hidden = true;
+function noteIndex() {
+  linkIndex ??= relatedNotes.index(allCards());
+  return linkIndex;
 }
-function openOutline() {
-  const items = allCards().filter(item => !item.deleted && selected.has(String(item.id)));
+function scheduleMatch() {
+  clearTimeout(matchTimer); $("draft-match").hidden = true; draftMatches = [];
+  const idea = $("new-idea").value.trim();
+  if (!user || idea.length < 2 || !$("quick-split").hidden) return;
+  matchTimer = setTimeout(() => {
+    if (!user || idea !== $("new-idea").value.trim() || !$("quick-split").hidden) return;
+    const tags = $("new-tags").value.split(/[,，\n]/).map(tag => tag.trim()).filter(Boolean);
+    draftMatches = noteIndex().match({idea,tags});
+    if (!draftMatches.length) return;
+    const {word,b} = draftMatches[0];
+    $("match-text").textContent = "也写过「" + word + "」  ·  " + b.idea.slice(0,100);
+    $("draft-match").hidden = false;
+  }, 360);
+}
+function linkCard(note,word) {
+  const card = document.createElement("article"), date = document.createElement("time");
+  date.textContent = note.createdAt ? dateFormat.format(new Date(note.createdAt)) : "正在写";
+  const bay = visible.findIndex(item => item.id === note.id);
+  if (linking && bay >= 0) {
+    const stamp = document.createElement("button");
+    stamp.type = "button"; stamp.className = "plate"; stamp.textContent = Garage.number(bay);
+    stamp.setAttribute("aria-label","打开 " + stamp.textContent + " 的灵感");
+    stamp.addEventListener("click", () => showEditor(visible[bay]));
+    date.prepend(stamp);
+  }
+  const text = document.createElement("p"); markedText(text,note.idea,word);
+  const tags = document.createElement("div"); tags.className = "link-tags";
+  tags.textContent = (note.tags || []).map(tag => "#" + tag).join("   ");
+  card.append(date,text,tags);
+  return card;
+}
+function showPair(host,pairs,index) {
+  if (!pairs.length) {
+    if (host === $("connections")) Garage.unjoin();
+    const empty = document.createElement("p"); empty.className = "empty-links";
+    empty.textContent = "还没有共同的关键词。也可以回到全部灵感，多选两条整理成提纲。";
+    host.replaceChildren(empty); return;
+  }
+  const {a,b,word,inText} = pairs[index % pairs.length];
+  if (host === $("connections")) Garage.join(a,b,word);
+  const head = document.createElement("div");
+  head.className = "pair-head";
+  const label = document.createElement("h2"), next = document.createElement("button");
+  label.textContent = (inText ? "都提到了「" : "共同关键词「") + word + "」";
+  next.className = "text-button"; next.type = "button";
+  next.innerHTML = '<svg aria-hidden="true"><use href="#i-review"/></svg>换一组';
+  next.hidden = pairs.length < 2;
+  next.onclick = () => {
+    if (host === $("connections")) pairNumber = (index+1) % pairs.length;
+    showPair(host,pairs,(index+1) % pairs.length);
+    host.querySelector(".pair-head button").focus({preventScroll:true});
+  };
+  head.append(label,next);
+  const pair = document.createElement("div"); pair.className = "pair";
+  const joint = document.createElement("span"); joint.className = "joint";
+  joint.innerHTML = '<svg aria-hidden="true"><use href="#i-join"/></svg>';
+  pair.append(linkCard(a,word),joint,linkCard(b,word));
+  const actions = document.createElement("div"); actions.className = "pair-actions";
+  const combine = document.createElement("button"); combine.type = "button"; combine.className = "button save";
+  combine.innerHTML = '拼成提纲<svg aria-hidden="true"><use href="#i-arrow"/></svg>';
+  combine.onclick = () => {
+    try { openOutline([a.id ? a : fieldValues("new"), b],word); }
+    catch (error) { label.textContent = error.message; }
+  };
+  const notes = document.createElement("span"); notes.textContent = "按正文关键词和标签匹配";
+  actions.append(notes,combine);
+  host.replaceChildren(head,pair,actions);
+}
+function showLinks() { showPair($("connections"),noteIndex().pairs(),pairNumber); }
+function clearOutline() {
+  outlineTicket++; outlineInput = ""; sourceOutline = aiOutline = ""; outlineMode = "sources";
+  $("outline-text").value = $("outline-message").textContent = "";
+  for (const id of ["outline-text","outline-retry","outline-settings","outline-copy","outline-download","outline-modes"]) $(id).hidden = true;
+}
+function openOutline(items, word) {
   if (items.length < 2) return;
   clearOutline();
   outlineInput = JSON.stringify(items.map(({idea,source,nextStep,tags,notes}) =>
     Object.fromEntries(Object.entries({idea,source,nextStep,tags,notes}).filter(([,value]) => value?.length))));
+  sourceOutline = relatedNotes.outline(items,word);
   $("outline-dialog").showModal();
+  $("outline-modes").hidden = !canUseAI();
+  switchOutline("sources");
+}
+function switchOutline(mode) {
+  if (!$("outline-text").hidden) {
+    if (outlineMode === "sources") sourceOutline = $("outline-text").value;
+    else aiOutline = $("outline-text").value;
+  }
+  outlineTicket++; outlineMode = mode;
+  $("outline-sources").setAttribute("aria-pressed",String(mode === "sources"));
+  $("outline-ai").setAttribute("aria-pressed",String(mode === "ai"));
+  for (const id of ["outline-settings","outline-copy","outline-retry","outline-text","outline-download"]) $(id).hidden = true;
+  if (mode === "sources" || aiOutline !== "") {
+    $("outline-text").value = mode === "sources" ? sourceOutline : aiOutline;
+    $("outline-message").textContent = mode === "sources" ? "已按原文排列。可直接编辑，原笔记会保留。" : "可继续编辑，导出时使用当前版本。";
+    $("outline-text").hidden = $("outline-download").hidden = false;
+    $("outline-copy").hidden = false;
+    return;
+  }
   if ([...outlineInput].length > 20000) {
-    $("outline-message").textContent = "所选内容超过本地模型的单次输入上限。请减少选择，或复制提示词。";
+    $("outline-message").textContent = "所选内容超过单次输入上限。请减少选择，或复制提示词。";
     $("outline-copy").hidden = false; return;
   }
   void generateOutline();
 }
+$("outline-sources").addEventListener("click", () => { if (outlineMode !== "sources") switchOutline("sources"); });
+$("outline-ai").addEventListener("click", () => { if (outlineMode !== "ai") switchOutline("ai"); });
+$("draft-match").addEventListener("click", () => {
+  if (!draftMatches.length) return;
+  showPair($("link-content"), draftMatches, 0); $("link-dialog").showModal();
+});
 async function generateOutline() {
   const owner = user, generation = epoch, ticket = ++outlineTicket;
   const current = () => owned(owner,generation) && ticket === outlineTicket && $("outline-dialog").open;
-  $("outline-message").textContent = "正在用本地模型整理所选灵感…";
+  $("outline-message").textContent = "正在整理所选灵感…";
   for (const id of ["outline-settings","outline-copy","outline-retry"]) $(id).hidden = true;
   try {
     const model = await resolveModel(owner,current);
     if (!model || !current()) return;
-    const result = await feature().runAI(model.provider, model.model, "outline", {idea:outlineInput}, owner);
+    const result = await generateWithModel(model, "outline", {idea:outlineInput}, owner, current);
     if (!current()) return;
     if (typeof result.text !== "string" || !result.text.trim()) throw new Error("模型未生成提纲，请重试。");
     $("outline-text").value = result.text.trim();
@@ -908,16 +1335,19 @@ async function downloadOutline() {
 function openExport(items) {
   if (!items.length) return;
   exportItems = items; $("export-count").textContent = "已选择 " + items.length + " 条灵感";
+  $("with-original").checked = false; $("download-export").disabled = false;
   $("export-error").textContent = ""; $("export-dialog").showModal();
 }
 async function downloadExport(event) {
   event.preventDefault(); const generation = epoch, owner = user;
+  const items = exportItems;
+  const current = () => owned(owner, generation) && exportItems === items && $("export-dialog").open;
   $("download-export").disabled = true;
   try {
-    await feature().exportIdeas(exportItems, $("export-format").value, $("with-original").checked, () => owned(owner, generation));
-    if (epoch === generation) { $("export-dialog").close(); toast("已生成导出文件"); }
-  } catch (error) { if (epoch === generation) $("export-error").textContent = error.message; }
-  finally { $("download-export").disabled = false; }
+    const saved = await feature().exportIdeas(items, $("export-format").value, $("with-original").checked, current);
+    if (current() && saved !== false) { $("export-dialog").close(); toast("已生成导出文件"); }
+  } catch (error) { if (current()) $("export-error").textContent = error.message; }
+  finally { if (current()) $("download-export").disabled = false; }
 }
 function connectPhone() {
   const local = ["localhost","127.0.0.1","[::1]"].includes(location.hostname);
@@ -934,7 +1364,8 @@ function connectPhone() {
 }
 window.parkingQuickCapture = function () {
   if (!user || document.querySelector("dialog[open]") || captureBusy || !$("quick-split").hidden) return false;
-  if (view !== "active") setView("active");
+  if ($("capture-form").hidden) setView("active");
+  window.scrollTo(0,0);
   $("new-idea").focus(); return true;
 };
 window.parkingOwnerToken = () => user ? pageNonce + "." + epoch + "." + user.accountKey : null;
@@ -982,14 +1413,55 @@ $("quick-ai-dismiss").addEventListener("click", () => { clearQuickPreview(); $("
 $("quick-split").addEventListener("change", updateQuickSave);
 $("quick-ai-undo").addEventListener("click", undoQuickPreview);
 $("model-settings").addEventListener("click", openModelSettings);
+$("quick-provider").addEventListener("click", () => openModelSettings(true));
 $("quick-ai-settings").addEventListener("click", openModelSettings);
 $("quick-ai-install").addEventListener("click", openModelDownload);
 $("settings-install").addEventListener("click", openModelDownload);
 $("download-model-start").addEventListener("click", () => updateModelDownload(true));
-$("download-model-dialog").addEventListener("close", () => { downloadTicket++; clearTimeout(downloadPoll); $("download-model-start").hidden = $("download-model-progress").hidden = true; });
+$("download-model-dialog").addEventListener("close", () => {
+  downloadTicket++; clearTimeout(downloadPoll); $("download-model-start").hidden = $("download-model-progress").hidden = true;
+  if ($("model-dialog").open && $("settings-provider").value === "builtin") void loadModels();
+});
 $("quick-ai-copy").addEventListener("click", () => copyPrompt({idea:$("new-idea").value}, "split"));
-$("settings-provider").addEventListener("change", loadModels); $("settings-model").addEventListener("change", rememberModel);
-$("settings-refresh").addEventListener("click", loadModels);
+$("settings-provider").addEventListener("change", () => {
+  $("settings-model").replaceChildren();
+  if (!feature().isCloud($("settings-provider").value)) rememberModel();
+  void loadModels("select");
+});
+$("settings-model").addEventListener("change", () => {
+  rememberModel();
+  const provider = $("settings-provider").value;
+  const message = $("settings-message");
+  const cloud = feature().isCloud(provider);
+  message.dataset.tone = cloud ? "connected" : "";
+  message.textContent = cloud ? "已连接 " + cloudNames[provider] + "，发送前会请你确认。" : "";
+});
+$("settings-refresh").addEventListener("click", () => void loadModels("refresh"));
+$("api-connect").addEventListener("click", () => {
+  if (!$("api-key").value.trim()) {
+    $("settings-message").dataset.tone = "error";
+    $("settings-message").textContent = "请先填写 API Key。";
+    $("api-key").focus(); return;
+  }
+  void loadModels("connect");
+});
+$("api-key").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); $("api-connect").click(); }
+});
+$("api-disconnect").addEventListener("click", () => void loadModels("disconnect"));
+$("settings-finish").addEventListener("click", () => {
+  if (!$("api-controls").hidden && $("api-key").value.trim()) {
+    $("api-connect").click(); return;
+  }
+  if (!$("settings-model").disabled && $("settings-model").selectedOptions[0] && !$("settings-model").selectedOptions[0].disabled) rememberModel();
+  $("model-dialog").close();
+});
+$("model-dialog").addEventListener("cancel", event => {
+  if ($("settings-provider").disabled) event.preventDefault();
+});
+$("model-dialog").addEventListener("close", () => { modelTicket++; $("api-key").value = ""; });
+$("cloud-send").addEventListener("click", () => $("cloud-confirm").close("send"));
+window.addEventListener("pagehide", () => { $("api-key").value = ""; });
 $("ai-mode").addEventListener("change", () => {
   aiTicket++; aiResult = null; $("ai-run").disabled = false;
   $("ai-preview").hidden = $("ai-apply").hidden = true; $("ai-message").textContent = "";
@@ -997,7 +1469,7 @@ $("ai-mode").addEventListener("change", () => {
 $("edit-more").addEventListener("click", () => {
   const expanded = $("edit-extras").hidden;
   $("edit-extras").hidden = !expanded; $("edit-more").setAttribute("aria-expanded",String(expanded));
-  $("edit-more").textContent = expanded ? "收起" : "更多";
+  $("edit-more").querySelector("span").textContent = expanded ? "收起补充" : "补充信息";
 });
 $("open-edit-tools").addEventListener("click", () => {
   const expanded = $("edit-tools").hidden;
@@ -1012,11 +1484,11 @@ $("manage-toggle").addEventListener("click", () => setManaging(!managing));
 $("ai-run").addEventListener("click", genAI); $("ai-apply").addEventListener("click", applyAI);
 $("copy-prompt").addEventListener("click", () => { try { void copyPrompt(editorCard(), $("prompt-mode").value); } catch (e) { toast(e.message); } });
 $("export-one").addEventListener("click", () => {
-  if (!editBase || editBase.unsaved) { toast("先停放这条想法，再导出已保存的版本。"); return; }
-  openExport([allCards().find((card) => String(card.id) === String(editBase.id)) || editBase]);
+  if (!editBase) return;
+  try { openExport([editorCard()]); } catch (error) { $("edit-error").textContent = error.message; }
 });
-$("export-selected").addEventListener("click", () => openExport(allCards().filter((item) => selected.has(String(item.id)))));
-$("outline-selected").addEventListener("click", openOutline);
+$("export-selected").addEventListener("click", () => openExport(visible.filter(item => selected.has(String(item.id)))));
+$("outline-selected").addEventListener("click", () => openOutline(visible.filter(item => !item.deleted && selected.has(String(item.id)))));
 $("outline-dialog").addEventListener("close", clearOutline);
 $("outline-retry").addEventListener("click", generateOutline);
 $("outline-settings").addEventListener("click", openModelSettings);
@@ -1035,6 +1507,7 @@ $("results").addEventListener("change", (e) => {
 $("results").addEventListener("click", (e) => {
   const button = e.target.closest("button");
   if (!button) return;
+  if (button.dataset.tag) { chooseTag(button.dataset.tag); return; }
   const item = visible.find((c) => String(c.id) === (button.dataset.id || button.dataset.prompt || button.dataset.export || button.dataset.archived || button.dataset.deleted || button.dataset.pin));
   if (!item) return;
   const menu = button.closest("details"); if (menu) menu.open = false;
@@ -1055,9 +1528,9 @@ document.addEventListener("keydown", (event) => {
   const menu = document.querySelector("details.menu[open]");
   if (menu) { menu.open = false; menu.querySelector("summary").focus(); }
 });
-for (const name of Object.keys(viewNames)) $("tab-" + name).addEventListener("click", () => setView(name));
+for (const name of [...Object.keys(viewNames),"pinned","links"]) $("tab-" + name).addEventListener("click", () => setView(name));
 $("undo-action").addEventListener("click", () => { if (undo) void moveCard(undo.record, undo.field, true); });
-$("search").addEventListener("input", render); $("tag-filter").addEventListener("change", render);
+$("tag-filter").addEventListener("change", render);
 $("review-button").addEventListener("click", openReview);
 for (const action of ["start","later","archive"]) $("review-" + action).addEventListener("click", () => void decideReview(action));
 $("connect-button").addEventListener("click", connectPhone);
@@ -1070,6 +1543,107 @@ $("retry-button").addEventListener("click", refresh);
 function protectVisibleAccount() {
   if (user && (!sameUser(user, readLocal(activeKey,null)) || readLocal(lockKey,false))) changeUser(null, false);
 }
+function appearance(choice, remember = true) {
+  if (!["light","dark","system"].includes(choice)) choice = "system";
+  const theme = choice === "system" ? (systemDark.matches ? "dark" : "light") : choice;
+  document.documentElement.dataset.theme = choice;
+  document.documentElement.dataset.appearance = theme;
+  $("switch-theme").querySelector("use").setAttribute("href",theme === "dark" ? "#i-moon" : "#i-sun");
+  $("switch-theme").title = theme === "dark" ? "切换浅色外观" : "切换深色外观";
+  document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#191a1c" : "#faf9f6";
+  document.querySelectorAll("[data-theme-choice]").forEach(button => {
+    button.setAttribute("aria-pressed",String(button.dataset.themeChoice === choice));
+  });
+  if (remember) { try { writeLocal(themeKey,choice); } catch {} }
+}
+function setLayout(value) {
+  layout = value === "grid" ? "grid" : "list";
+  $("results").classList.toggle("grid",layout === "grid");
+  for (const mode of ["list","grid"]) $("layout-" + mode).setAttribute("aria-pressed", String(mode === layout));
+  try { writeLocal(layoutKey,layout); } catch {}
+}
+function closeDrawer() {
+  $("workspace-menu").open = false;
+  $("capture-details").open = false;
+}
+function updateQuickWrite() {
+  $("quick-write").hidden = !user || (!$("capture-form").hidden && $("capture-form").getBoundingClientRect().bottom >= 0);
+}
+function syncSearch(value, show) {
+  if (linking) setView("active");
+  $("search").value = $("wide-search").value = value;
+  showingSearch = show; Garage.first(); render();
+  if (smallScreen.matches) $("workspace").scrollIntoView(); else window.scrollTo(0,0);
+}
+function beginSearch() {
+  closeDrawer();
+  if (linking) setView("active");
+  if (smallScreen.matches) {
+    syncSearch($("search").value,true); $("wide-search").focus();
+  } else $("search").focus();
+}
+$("today").textContent = new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}).toUpperCase();
+$("switch-theme").addEventListener("click", () => appearance(document.documentElement.dataset.appearance === "dark" ? "light" : "dark"));
+document.querySelectorAll("[data-theme-choice]").forEach(button => button.addEventListener("click", () => appearance(button.dataset.themeChoice)));
+systemDark.addEventListener("change", () => appearance(document.documentElement.dataset.theme,false));
+smallScreen.addEventListener("change", () => { closeDrawer(); render(); });
+$("sidebar").addEventListener("click", event => {
+  if (event.target.closest("#model-settings,#connect-button,#review-button")) closeDrawer();
+});
+$("tag-list").addEventListener("click",event => {
+  const button = event.target.closest("button[data-tag]");
+  if (button) chooseTag(button.dataset.tag);
+});
+$("sort").addEventListener("change", () => {
+  $("sort-title").textContent = $("sort").selectedOptions[0].text; render();
+});
+$("search").addEventListener("input",event => syncSearch(event.target.value, !!event.target.value));
+$("search").addEventListener("keydown",event => {
+  if (event.key === "Enter" && smallScreen.matches) beginSearch();
+});
+$("wide-search").addEventListener("input", event => syncSearch(event.target.value,true));
+$("reset-search").addEventListener("click", () => syncSearch("",false));
+$("mobile-search").addEventListener("click",beginSearch);
+$("quick-write").addEventListener("click", () => {
+  if (!window.parkingQuickCapture()) { setView("active"); $("capture-form").scrollIntoView(); }
+});
+window.addEventListener("scroll", updateQuickWrite, {passive:true});
+for (const mode of ["list","grid"]) $("layout-"+mode).addEventListener("click", () => setLayout(mode));
+document.addEventListener("toggle",event => {
+  const menu = event.target;
+  if (!menu.matches?.("details.menu[open]:not(.account)")) return;
+  const room = window.innerHeight - menu.getBoundingClientRect().bottom;
+  menu.classList.toggle("above",room < menu.querySelector(".menu-list").offsetHeight + 16 && menu.getBoundingClientRect().top > room);
+},true);
+$("new-idea").addEventListener("input", () => { resizeInput($("new-idea")); scheduleMatch(); });
+$("new-tags").addEventListener("input",scheduleMatch);
+$("edit-idea").addEventListener("input", () => resizeInput($("edit-idea")));
+$("capture-form").addEventListener("reset", () => queueMicrotask(() => {
+  $("new-idea").style.removeProperty("height"); scheduleMatch();
+}));
+for (const key of ["quick-ai-apply","quick-ai-undo","quick-ai-dismiss"]) $(key).addEventListener("click", () => {
+  resizeInput($("new-idea")); scheduleMatch();
+});
+document.addEventListener("keydown",event => {
+  if (!user || event.isComposing || event.defaultPrevented) return;
+  const modifier = event.metaKey || event.ctrlKey;
+  const inside = event.target.closest("dialog");
+  if (modifier && event.key === "Enter") {
+    if (inside === $("edit-dialog") && !$("edit-submit").disabled) { event.preventDefault(); $("edit-form").requestSubmit(); }
+    else if (!inside && !$("capture-form").hidden && !$("capture-submit").disabled && $("capture-form").contains(event.target)) {
+      event.preventDefault(); $("capture-form").requestSubmit();
+    }
+  }
+  if (inside) return;
+  if (modifier && event.key.toLowerCase() === "k") { event.preventDefault(); beginSearch(); }
+  if (event.key === "Escape") {
+    if (showingSearch) syncSearch("",false);
+    else if (managing) setManaging(false);
+  }
+});
+if (!isMac) { $("save-key").textContent = "Ctrl ↵"; $("search-key").textContent = "Ctrl K"; }
+appearance(readLocal(themeKey,"system"),false);
+setLayout(readLocal(layoutKey,"list"));
 if (location.protocol !== "file:") {
   $("file-entry").hidden = true;
   $("auth-screen").hidden = false;
@@ -1077,14 +1651,29 @@ if (location.protocol !== "file:") {
   window.addEventListener("online", refresh);
   window.addEventListener("offline", () => { online = false; render(); });
   window.addEventListener("storage", (event) => {
+    if (user && event.key === cloudKey(user)) syncCloudChoice();
     if (event.key === activeKey || event.key === lockKey) {
       protectVisibleAccount(); void refresh();
-    } else if (user && event.key?.startsWith(queuePrefix(user))) { render(); void refresh(); }
+    } else if (user && event.key === snapshotKey(user) && event.newValue) {
+      const snapshot = readLocal(event.key, null);
+      if (!Array.isArray(snapshot) || !sameUser(user, readLocal(activeKey,null)) || readLocal(lockKey,false)) return;
+      const latest = new Map(cards.map(card => [card.id, card]));
+      let stale = false;
+      for (const card of snapshot) {
+        if (!latest.has(card.id) || latest.get(card.id).version < card.version) latest.set(card.id, card);
+        else if (latest.get(card.id).version > card.version) stale = true;
+        resolvePending(latest.get(card.id));
+      }
+      cards = [...latest.values()].sort((a, b) => b.id - a.id);
+      if (stale || cards.length > snapshot.length) cacheCards();
+      revision++; render();
+    } else if (user && event.key?.startsWith(queuePrefix(user)) && event.newValue) { render(); void refresh(); }
     else if (user && event.key?.startsWith(pinPrefix(user))) render();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { protectVisibleAccount(); void refresh(); } else voiceStop(); });
   window.addEventListener("pageshow", (e) => { if (e.persisted) { protectVisibleAccount(); void refresh(); } });
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
   setInterval(() => { if (!document.hidden) void refresh(); }, 3500);
-  updateAuthMode(); void refresh();
+  updateAuthMode();
+  void refresh();
 }

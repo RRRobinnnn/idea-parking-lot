@@ -133,13 +133,16 @@ window.ParkingFeatures = (() => {
   }
 
   async function models(provider, owner) {
+    if (isCloud(provider)) return (await local("cloud-status", {provider}, owner)).models;
     if (bridge() && provider !== "builtin") return bridge().postMessage({action:"models",provider});
     const result = await local("models", {provider}, owner);
     return result.models;
   }
-  function runAI(provider, model, mode, card, owner) {
+  const isCloud = provider => provider === "deepseek" || provider === "openai";
+  function runAI(provider, model, mode, card, owner, connectionId) {
     const data = {provider, model, mode, card:{idea:card.idea || "", source:card.source || "", nextStep:card.nextStep || ""}};
-    return bridge() && provider !== "builtin" ? bridge().postMessage({action:"ai", ...data}) : local("run", data, owner);
+    if (isCloud(provider)) data.connectionId = connectionId;
+    return bridge() && !isCloud(provider) && provider !== "builtin" ? bridge().postMessage({action:"ai", ...data}) : local("run", data, owner);
   }
 
   const canRecord = () => !!bridge() || (onLocalServer() && !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder);
@@ -213,6 +216,10 @@ window.ParkingFeatures = (() => {
   }
   return { exportIdeas, exportOutline, copyPrompt, prompt, isNative: () => !!bridge(), canUseAI: () => !!bridge() || onLocalServer(),
     models, runAI, canRecord, voiceStart, voiceStop, cancelVoice, canDownloadModel:onLocalServer,
+    canUseCloud:onLocalServer, isCloud,
+    connection: (provider, owner) => local("cloud-status", {provider}, owner),
+    connect: (provider, apiKey, owner) => local("cloud-connect", {provider, apiKey}, owner),
+    disconnect: (provider, owner) => local("cloud-disconnect", {provider}, owner),
     managedStatus: owner => local("managed-status", {}, owner),
     managedInstall: owner => local("managed-install", {}, owner),
   };
